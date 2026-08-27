@@ -1,0 +1,133 @@
+openapi: 3.0.0
+info:
+  title: API Sistema CiberCompliance
+  description: >
+    Documentación oficial de los endpoints para el sistema de compliance. 
+    Incluye gestión de la Ley Marco de Ciberseguridad (21.663) y Ley de Protección de Datos.
+  version: 1.0.0
+servers:
+  - url: http://localhost:3000
+    description: Servidor de Desarrollo (Local)
+
+# ==========================================
+# CONFIGURACIÓN DE SEGURIDAD (OAUTH2 / JWT)
+# ==========================================
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+# ==========================================
+# RUTAS (ENDPOINTS)
+# ==========================================
+paths:
+  /api/v1/setup/status:
+    get:
+      summary: Verificar estado de instalación
+      tags:
+        - 1. Instalación y Configuración
+      responses:
+        '200':
+          description: Estado de la instalación del sistema.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  is_installed:
+                    type: boolean
+                    example: false
+                  message:
+                    type: string
+                    example: El sistema requiere instalación inicial.
+
+  /api/v1/auth/login:
+    post:
+      summary: Iniciar Sesión (Obtener Tokens)
+      tags:
+        - 2. Autenticación e Identidad
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                username:
+                  type: string
+                  example: ptoledo
+                password:
+                  type: string
+                  example: PasswordSegura123!
+      responses:
+        '200':
+          description: Autenticación exitosa. Retorna JWT.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  access_token:
+                    type: string
+                    example: "eyJhbGciOiJIUzI1NiIsInR5..."
+                  refresh_token:
+                    type: string
+                    example: "d8f9a0c3b2e1..."
+
+  /api/v1/compliance/frameworks:
+    get:
+      summary: Listar Normativas y Leyes
+      tags:
+        - 3. Core de Compliance
+      security:
+        - bearerAuth: [] # <-- ESTO EXIGE EL TOKEN PARA ESTE ENDPOINT
+      responses:
+        '200':
+          description: Lista de normativas monitoreadas.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id:
+                      type: string
+                      example: LEY-21663
+                    nombre:
+                      type: string
+                      example: Ley Marco de Ciberseguridad
+                    porcentaje_cumplimiento:
+                      type: number
+                      example: 45.5
+
+  /api/v1/operations/incidents:
+    post:
+      summary: Reportar Incidente de Ciberseguridad a la ANCI
+      tags:
+        - 4. Operaciones y Reportes
+      security:
+        - bearerAuth: [] # <-- ESTO EXIGE EL TOKEN PARA ESTE ENDPOINT
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                tipo_ataque:
+                  type: string
+                  example: Ransomware
+                severidad:
+                  type: string
+                  example: ALTA
+                descripcion:
+                  type: string
+                  example: Cifrado masivo de base de datos a las 03:00 AM.
+      responses:
+        '201':
+          description: Incidente reportado exitosamente (Requiere permiso CASL).
+        '403':
+          description: Prohibido. El rol no tiene política CASL para crear incidentes.
