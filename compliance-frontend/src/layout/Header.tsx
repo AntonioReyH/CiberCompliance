@@ -47,7 +47,7 @@ export default function Header(props: HeaderProps) {
       case '/incidentes':
         return (
           <Tabs value={0} textColor="inherit">
-            <Tab label="Registrar Incidente" />
+            <Tab label="Monitor de Eventos" />
             <Tab label="Historial de Reportes" />
             <Tab label="En Mitigación" />
             <Tab label="Cerrados" />

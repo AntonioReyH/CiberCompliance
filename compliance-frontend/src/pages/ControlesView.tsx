@@ -1,104 +1,115 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { 
-  Box, 
-  Paper, 
-  Typography, 
-  Table, 
-  TableBody, 
-  TableCell, 
-  TableContainer, 
-  TableHead, 
-  TableRow,
-  Chip,
-  IconButton,
-  Tooltip,
-  TextField,
-  InputAdornment,
-  Button
+  Box, Paper, Typography, Table, TableBody, TableCell, TableContainer, 
+  TableHead, TableRow, Chip, IconButton, Tooltip, TextField, 
+  InputAdornment, Button, CircularProgress, Alert
 } from '@mui/material';
 import ShieldIcon from '@mui/icons-material/Shield';
 import SearchIcon from '@mui/icons-material/Search';
 import EditIcon from '@mui/icons-material/Edit';
 import UploadFileIcon from '@mui/icons-material/UploadFile';
+import HistoryIcon from '@mui/icons-material/History';
 import FilterListIcon from '@mui/icons-material/FilterList';
 
-// Interfaz que refleja los requerimientos de la DOC y el Instructivo
 interface ControlDOC {
   id: string;
   dominio: string;
-  controlNorma: string; // Ej: A.9.1.1
+  controlNorma: string;
   descripcion: string;
   medioVerificacion: string;
   estado: 'Implementado' | 'En Proceso' | 'No Implementado' | 'N/A';
 }
 
-// Datos de prueba extraídos directamente de tus apuntes
-const CONTROLES_MOCK: ControlDOC[] = [
-  { 
-    id: 'DOC-001', 
-    dominio: 'Seguridad de la Arquitectura', 
-    controlNorma: 'Art. 9 (Ley 21.663)', 
-    descripcion: 'Diseño de red compartimentada y con privilegios mínimos.', 
-    medioVerificacion: 'Planos de arquitectura de red y reglas de Firewall', 
-    estado: 'Implementado' 
-  },
-  { 
-    id: 'DOC-002', 
-    dominio: 'Control de acceso', 
-    controlNorma: 'A.9.1.1 Política de control de acceso', 
-    descripcion: 'Contar con controles de acceso lógico basados en identificador único y contraseña. Uso de MFA para sistemas críticos.', 
-    medioVerificacion: 'Evidencia de medidas de seguridad aplicadas (encriptación, restricciones de conexión)', 
-    estado: 'En Proceso' 
-  },
-  { 
-    id: 'DOC-003', 
-    dominio: 'Control de acceso', 
-    controlNorma: 'A.9.2.1 Registro de usuario', 
-    descripcion: 'Procedimientos de gestión de acceso lógico para alta, baja y modificación de usuarios.', 
-    medioVerificacion: 'Evidencia de aplicación del procedimiento en los distintos sistemas.', 
-    estado: 'Implementado' 
-  },
-  { 
-    id: 'DOC-004', 
-    dominio: 'Gestión de Incidentes', 
-    controlNorma: 'Res. 087 ANCI', 
-    descripcion: 'Plan de respuesta rápida a incidentes que afecten servicios esenciales.', 
-    medioVerificacion: 'Documento formalizado del plan de respuesta a incidentes.', 
-    estado: 'No Implementado' 
-  }
-];
+// Interfaz para el historial de GitHub
+interface HistorialModificacion {
+  autor: string;
+  fecha: string;
+  mensaje: string;
+  url: string;
+}
 
 export default function ControlesView() {
   const [searchTerm, setSearchTerm] = useState('');
+  const [controles, setControles] = useState<ControlDOC[]>([]);
+  const [historial, setHistorial] = useState<HistorialModificacion | null>(null);
+  const [cargando, setCargando] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  // CONFIGURACIÓN GITHUB 
+  const GITHUB_USER = 'AntonioReyH'; 
+  const GITHUB_REPO = 'cibercompliance-datos-abiertos'; 
+  const FILE_PATH = 'matriz_controles.json';
+
+  useEffect(() => {
+    const fetchDatosDesdeGitHub = async () => {
+      try {
+        // 1. PRIMERO: Descargar el historial de auditoría de la API
+        const apiCommitsUrl = `https://api.github.com/repos/${GITHUB_USER}/${GITHUB_REPO}/commits?path=${FILE_PATH}&per_page=1`;
+        // Agregamos un timestamp a la API para evitar caché local del navegador
+        const resCommits = await fetch(`${apiCommitsUrl}&t=${new Date().getTime()}`);
+        const dataCommits = await resCommits.json();
+
+        let commitSha = 'main'; // Fallback por defecto
+
+        if (dataCommits.length > 0) {
+          const ultimoCommit = dataCommits[0];
+          commitSha = ultimoCommit.sha; // <-- ¡El secreto! Extraemos el hash único criptográfico
+
+          setHistorial({
+            autor: ultimoCommit.commit.author.name,
+            fecha: new Date(ultimoCommit.commit.author.date).toLocaleString('es-CL'),
+            mensaje: ultimoCommit.commit.message,
+            url: ultimoCommit.html_url
+          });
+        }
+
+        // 2. SEGUNDO: Descargar el JSON usando el HASH exacto en lugar de 'main'
+        // Como el hash cambia en cada actualización, la URL es nueva y GitHub NUNCA usa caché.
+        const rawUrl = `https://raw.githubusercontent.com/${GITHUB_USER}/${GITHUB_REPO}/${commitSha}/${FILE_PATH}`;
+        
+        const resControles = await fetch(rawUrl);
+        
+        if (!resControles.ok) throw new Error('No se pudo conectar con el repositorio normativo público.');
+        const dataControles = await resControles.json();
+        setControles(dataControles);
+
+      } catch (err: any) {
+        setError(err.message);
+      } finally {
+        setCargando(false);
+      }
+    };
+
+    fetchDatosDesdeGitHub();
+  }, []);
+
+  const controlesFiltrados = controles.filter(control => 
+    control.dominio.toLowerCase().includes(searchTerm.toLowerCase()) || 
+    control.descripcion.toLowerCase().includes(searchTerm.toLowerCase()) ||
+    control.controlNorma.toLowerCase().includes(searchTerm.toLowerCase())
+  );
 
   const getEstadoColor = (estado: ControlDOC['estado']) => {
     switch (estado) {
       case 'Implementado': return 'success';
       case 'En Proceso': return 'warning';
       case 'No Implementado': return 'error';
-      case 'N/A': return 'default';
       default: return 'default';
     }
   };
 
-  const controlesFiltrados = CONTROLES_MOCK.filter(control => 
-    control.dominio.toLowerCase().includes(searchTerm.toLowerCase()) || 
-    control.descripcion.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    control.controlNorma.toLowerCase().includes(searchTerm.toLowerCase())
-  );
-
   return (
-    <Box sx={{ maxWidth: 1200, margin: 'auto' }}>
-      <Paper elevation={2} sx={{ p: 4 }}>
+    <Box sx={{ width: '100%' }}>
+      <Paper elevation={2} sx={{ p: 4, width: '100%' }}>
         
         {/* Cabecera */}
-        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
+        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', mb: 3 }}>
           <Box>
             <Typography variant="h5" color="primary" sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
               <ShieldIcon /> Declaración Obligatoria de Controles (DOC)
             </Typography>
             <Typography variant="body2" color="text.secondary">
-              Matriz de controles técnicos mitigadores para el Sistema de Gestión de Seguridad y Ciberseguridad.
+              Matriz de controles técnicos. Fuente de datos: Repositorio normativo abierto y auditable.
             </Typography>
           </Box>
           <Button variant="contained" color="primary" startIcon={<UploadFileIcon />}>
@@ -106,7 +117,18 @@ export default function ControlesView() {
           </Button>
         </Box>
 
-        {/* Buscador y Filtros */}
+        {/* Panel de Trazabilidad y Auditoría */}
+        {!cargando && historial && (
+          <Alert severity="info" icon={<HistoryIcon />} sx={{ mb: 3 }}>
+            <strong>Última actualización de la matriz:</strong> {historial.fecha} por <strong>{historial.autor}</strong>.<br/>
+            <strong>Justificación (Commit):</strong> "{historial.mensaje}". <br/>
+            <a href={historial.url} target="_blank" rel="noreferrer">Ver registro criptográfico y cambios exactos en GitHub</a>.
+          </Alert>
+        )}
+
+        {error && <Alert severity="error" sx={{ mb: 3 }}>{error}</Alert>}
+
+        {/* Buscador */}
         <Box sx={{ display: 'flex', gap: 2, mb: 3 }}>
           <TextField
             size="small"
@@ -114,15 +136,7 @@ export default function ControlesView() {
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             sx={{ flexGrow: 1 }}
-            slotProps={{
-              input: {
-                startAdornment: (
-                  <InputAdornment position="start">
-                    <SearchIcon color="action" />
-                  </InputAdornment>
-                ),
-              }
-            }}
+            slotProps={{ input: { startAdornment: (<InputAdornment position="start"><SearchIcon color="action" /></InputAdornment>) } }}
           />
           <Button variant="outlined" startIcon={<FilterListIcon />}>
             Filtrar por Dominio
@@ -134,7 +148,7 @@ export default function ControlesView() {
           <Table aria-label="Matriz de Controles">
             <TableHead sx={{ bgcolor: 'rgba(0, 0, 0, 0.04)' }}>
               <TableRow>
-                <TableCell width="15%"><strong>Dominio / Categoría</strong></TableCell>
+                <TableCell width="15%"><strong>Dominio</strong></TableCell>
                 <TableCell width="15%"><strong>Norma u Objetivo</strong></TableCell>
                 <TableCell width="30%"><strong>Descripción de la Implementación</strong></TableCell>
                 <TableCell width="20%"><strong>Medio de Verificación</strong></TableCell>
@@ -143,35 +157,26 @@ export default function ControlesView() {
               </TableRow>
             </TableHead>
             <TableBody>
-              {controlesFiltrados.length > 0 ? (
+              {cargando ? (
+                <TableRow>
+                  <TableCell colSpan={6} align="center" sx={{ py: 5 }}>
+                    <CircularProgress />
+                    <Typography variant="body2" sx={{ mt: 2 }}>Sincronizando con repositorio auditable externo...</Typography>
+                  </TableCell>
+                </TableRow>
+              ) : controlesFiltrados.length > 0 ? (
                 controlesFiltrados.map((control) => (
                   <TableRow key={control.id} hover>
                     <TableCell><strong>{control.dominio}</strong></TableCell>
                     <TableCell>{control.controlNorma}</TableCell>
-                    <TableCell sx={{ fontSize: '0.875rem' }}>
-                      {control.descripcion}
-                    </TableCell>
-                    <TableCell sx={{ fontSize: '0.875rem', color: 'text.secondary' }}>
-                      {control.medioVerificacion}
-                    </TableCell>
+                    <TableCell sx={{ fontSize: '0.875rem' }}>{control.descripcion}</TableCell>
+                    <TableCell sx={{ fontSize: '0.875rem', color: 'text.secondary' }}>{control.medioVerificacion}</TableCell>
                     <TableCell>
-                      <Chip 
-                        label={control.estado} 
-                        color={getEstadoColor(control.estado)} 
-                        size="small" 
-                        variant={control.estado === 'Implementado' ? 'filled' : 'outlined'}
-                      />
+                      <Chip label={control.estado} color={getEstadoColor(control.estado)} size="small" variant={control.estado === 'Implementado' ? 'filled' : 'outlined'} />
                     </TableCell>
                     <TableCell align="center">
-                      <Tooltip title="Actualizar estado del control">
-                        <IconButton size="small" color="primary">
-                          <EditIcon />
-                        </IconButton>
-                      </Tooltip>
-                      <Tooltip title="Subir Evidencia">
-                        <IconButton size="small" color="secondary">
-                          <UploadFileIcon />
-                        </IconButton>
+                      <Tooltip title="Actualizar estado localmente">
+                        <IconButton size="small" color="primary"><EditIcon /></IconButton>
                       </Tooltip>
                     </TableCell>
                   </TableRow>
@@ -179,9 +184,7 @@ export default function ControlesView() {
               ) : (
                 <TableRow>
                   <TableCell colSpan={6} align="center" sx={{ py: 3 }}>
-                    <Typography variant="body1" color="text.secondary">
-                      No se encontraron controles que coincidan con la búsqueda.
-                    </Typography>
+                    <Typography variant="body1" color="text.secondary">No se encontraron controles.</Typography>
                   </TableCell>
                 </TableRow>
               )}
