@@ -1,185 +1,149 @@
 import { useState } from 'react';
 import { 
-  Box, 
-  Paper, 
-  Typography, 
-  Table, 
-  TableBody, 
-  TableCell, 
-  TableContainer, 
-  TableHead, 
-  TableRow,
-  Chip,
-  IconButton,
-  Tooltip,
-  Button,
-  TextField,
-  InputAdornment
+  Box, Paper, Typography, Table, TableBody, TableCell, TableContainer, 
+  TableHead, TableRow, Chip, IconButton, Tooltip, Drawer, List, ListItem, 
+  ListItemIcon, ListItemText, Divider 
 } from '@mui/material';
-import PeopleIcon from '@mui/icons-material/People';
-import SearchIcon from '@mui/icons-material/Search';
-import EditIcon from '@mui/icons-material/Edit';
-import BlockIcon from '@mui/icons-material/Block';
-import AdminPanelSettingsIcon from '@mui/icons-material/AdminPanelSettings';
-import SecurityIcon from '@mui/icons-material/Security';
+import GroupIcon from '@mui/icons-material/Group';
+import ManageSearchIcon from '@mui/icons-material/ManageSearch';
+import HistoryIcon from '@mui/icons-material/History';
 import PersonIcon from '@mui/icons-material/Person';
-import FactCheckIcon from '@mui/icons-material/FactCheck';
+import AssignmentIndIcon from '@mui/icons-material/AssignmentInd';
 
-// Interfaz para definir la estructura de un Usuario
-interface UsuarioIAM {
-  id: string;
-  nombreCompleto: string;
-  email: string;
-  rol: 'Admin_Sistema' | 'Encargado_CSIRT' | 'Auditor' | 'Usuario_Base';
-  estado: 'Activo' | 'Inactivo' | 'Bloqueado';
-  ultimoAcceso: string;
+interface UserLog {
+  fecha: string;
+  accion: string;
+  modulo: string;
 }
 
-// Datos de prueba (Mock) alineados a tus reglas CASL
-const USUARIOS_MOCK: UsuarioIAM[] = [
-  { id: 'USR-001', nombreCompleto: 'Antonio Rey', email: 'antonio.rey@usm.cl', rol: 'Admin_Sistema', estado: 'Activo', ultimoAcceso: '2026-09-01 06:30' },
-  { id: 'USR-002', nombreCompleto: 'María González', email: 'maria.g@empresa.cl', rol: 'Encargado_CSIRT', estado: 'Activo', ultimoAcceso: '2026-08-31 18:45' },
-  { id: 'USR-003', nombreCompleto: 'Carlos Pérez', email: 'carlos.p@auditoria.cl', rol: 'Auditor', estado: 'Activo', ultimoAcceso: '2026-08-20 10:15' },
-  { id: 'USR-004', nombreCompleto: 'Juan Soto', email: 'juan.soto@empresa.cl', rol: 'Usuario_Base', estado: 'Inactivo', ultimoAcceso: '2026-07-15 09:00' },
+interface Usuario {
+  id: string;
+  nombre: string;
+  rol: string;
+  estado: 'Activo' | 'Suspendido';
+  ultimoAcceso: string;
+  logs: UserLog[];
+}
+
+const USUARIOS_MOCK: Usuario[] = [
+  {
+    id: 'USR-001', nombre: 'Admin_Sistema', rol: 'Administrador CSIRT', estado: 'Activo', ultimoAcceso: '2026-09-15 08:30',
+    logs: [
+      { fecha: '2026-09-15 08:30', accion: 'Inicio de sesión exitoso (MFA)', modulo: 'Autenticación' },
+      { fecha: '2026-09-14 16:45', accion: 'Evaluación guardada: Ampliamente observado en ART-05', modulo: 'Autoevaluación' },
+      { fecha: '2026-09-14 11:20', accion: 'Cuerpo legal importado desde repositorio oficial', modulo: 'Leyes' },
+    ]
+  },
+  {
+    id: 'USR-002', nombre: 'María González', rol: 'Analista de Cumplimiento', estado: 'Activo', ultimoAcceso: '2026-09-14 09:15',
+    logs: [
+      { fecha: '2026-09-14 09:15', accion: 'Inicio de sesión exitoso (MFA)', modulo: 'Autenticación' },
+      { fecha: '2026-09-13 10:00', accion: 'Control local añadido: INT-882', modulo: 'Matriz Controles' },
+    ]
+  }
 ];
 
 export default function UsuariosView() {
-  const [searchTerm, setSearchTerm] = useState('');
+  const [usuarios] = useState<Usuario[]>(USUARIOS_MOCK);
+  const [drawerAbierto, setDrawerAbierto] = useState(false);
+  const [usrSeleccionado, setUsrSeleccionado] = useState<Usuario | null>(null);
 
-  // Iconos y colores por Rol (Vinculado a Policies CASL)
-  const getRolUI = (rol: UsuarioIAM['rol']) => {
-    switch (rol) {
-      case 'Admin_Sistema': 
-        return { color: 'error', icon: <AdminPanelSettingsIcon fontSize="small" />, label: 'Admin Sistema' };
-      case 'Encargado_CSIRT': 
-        return { color: 'warning', icon: <SecurityIcon fontSize="small" />, label: 'Encargado CSIRT' };
-      case 'Auditor': 
-        return { color: 'info', icon: <FactCheckIcon fontSize="small" />, label: 'Auditor' };
-      default: 
-        return { color: 'default', icon: <PersonIcon fontSize="small" />, label: 'Usuario Base' };
-    }
+  const abrirLogs = (usuario: Usuario) => {
+    setUsrSeleccionado(usuario);
+    setDrawerAbierto(true);
   };
-
-  const getEstadoColor = (estado: UsuarioIAM['estado']) => {
-    switch (estado) {
-      case 'Activo': return 'success';
-      case 'Inactivo': return 'default';
-      case 'Bloqueado': return 'error';
-      default: return 'default';
-    }
-  };
-
-  const usuariosFiltrados = USUARIOS_MOCK.filter(user => 
-    user.nombreCompleto.toLowerCase().includes(searchTerm.toLowerCase()) || 
-    user.email.toLowerCase().includes(searchTerm.toLowerCase())
-  );
 
   return (
-    <Box sx={{ maxWidth: 1200, margin: 'auto' }}>
-      <Paper elevation={2} sx={{ p: 4 }}>
-        
-        {/* Cabecera de la vista */}
-        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
+    <Box sx={{ width: '100%' }}>
+      <Paper elevation={2} sx={{ p: 4, width: '100%' }}>
+        <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 3 }}>
           <Box>
             <Typography variant="h5" color="primary" sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-              <PeopleIcon /> Gestión de Identidad y Accesos (IAM)
+              <GroupIcon /> Gestión de Usuarios y Trazabilidad
             </Typography>
             <Typography variant="body2" color="text.secondary">
-              Administración de usuarios y asignación de roles mediante políticas de acceso (Policies).
+              Control de acceso y registro forense de actividades por persona.
             </Typography>
           </Box>
-          <Button variant="contained" color="primary" startIcon={<PersonIcon />}>
-            Crear Nuevo Usuario
-          </Button>
         </Box>
 
-        {/* Barra de Búsqueda */}
-        <Box sx={{ display: 'flex', mb: 3 }}>
-          <TextField
-            size="small"
-            placeholder="Buscar por nombre o correo electrónico..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            sx={{ flexGrow: 1, maxWidth: 500 }}
-            slotProps={{
-              input: {
-                startAdornment: (
-                  <InputAdornment position="start">
-                    <SearchIcon color="action" />
-                  </InputAdornment>
-                ),
-              }
-            }}
-          />
-        </Box>
-
-        {/* Tabla de Usuarios */}
         <TableContainer component={Paper} variant="outlined">
-          <Table aria-label="Tabla de usuarios y roles">
+          <Table aria-label="Tabla de usuarios">
             <TableHead sx={{ bgcolor: 'rgba(0, 0, 0, 0.04)' }}>
               <TableRow>
-                <TableCell><strong>Nombre Completo</strong></TableCell>
-                <TableCell><strong>Email</strong></TableCell>
-                <TableCell><strong>Rol (Policy)</strong></TableCell>
-                <TableCell><strong>Último Acceso</strong></TableCell>
+                <TableCell><strong>ID</strong></TableCell>
+                <TableCell><strong>Nombre</strong></TableCell>
+                <TableCell><strong>Rol / Policy</strong></TableCell>
                 <TableCell><strong>Estado</strong></TableCell>
-                <TableCell align="center"><strong>Acciones</strong></TableCell>
+                <TableCell><strong>Último Acceso</strong></TableCell>
+                <TableCell align="center"><strong>Trazabilidad</strong></TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
-              {usuariosFiltrados.length > 0 ? (
-                usuariosFiltrados.map((user) => {
-                  const rolUI = getRolUI(user.rol);
-                  return (
-                    <TableRow key={user.id} hover>
-                      <TableCell>{user.nombreCompleto}</TableCell>
-                      <TableCell>{user.email}</TableCell>
-                      <TableCell>
-                        <Chip 
-                          icon={rolUI.icon} 
-                          label={rolUI.label} 
-                          color={rolUI.color as any} 
-                          size="small" 
-                          variant="outlined" 
-                        />
-                      </TableCell>
-                      <TableCell>{user.ultimoAcceso}</TableCell>
-                      <TableCell>
-                        <Chip 
-                          label={user.estado} 
-                          color={getEstadoColor(user.estado)} 
-                          size="small" 
-                        />
-                      </TableCell>
-                      <TableCell align="center">
-                        <Tooltip title="Editar Rol o Permisos">
-                          <IconButton size="small" color="primary">
-                            <EditIcon />
-                          </IconButton>
-                        </Tooltip>
-                        <Tooltip title="Suspender Acceso">
-                          <IconButton size="small" color="error" disabled={user.id === 'USR-001'}>
-                            <BlockIcon />
-                          </IconButton>
-                        </Tooltip>
-                      </TableCell>
-                    </TableRow>
-                  );
-                })
-              ) : (
-                <TableRow>
-                  <TableCell colSpan={6} align="center" sx={{ py: 3 }}>
-                    <Typography variant="body1" color="text.secondary">
-                      No se encontraron usuarios que coincidan con la búsqueda.
-                    </Typography>
+              {usuarios.map((usr) => (
+                <TableRow key={usr.id} hover>
+                  <TableCell><strong>{usr.id}</strong></TableCell>
+                  <TableCell>{usr.nombre}</TableCell>
+                  <TableCell><Chip label={usr.rol} size="small" color="primary" variant="outlined" /></TableCell>
+                  <TableCell><Chip label={usr.estado} size="small" color={usr.estado === 'Activo' ? 'success' : 'error'} /></TableCell>
+                  <TableCell>{usr.ultimoAcceso}</TableCell>
+                  <TableCell align="center">
+                    <Tooltip title="Ver Trazabilidad de Acciones">
+                      <IconButton color="primary" onClick={() => abrirLogs(usr)}>
+                        <ManageSearchIcon />
+                      </IconButton>
+                    </Tooltip>
                   </TableCell>
                 </TableRow>
-              )}
+              ))}
             </TableBody>
           </Table>
         </TableContainer>
-
       </Paper>
+
+      {/* DRAWER DE SEGUIMIENTO (LOGS POR USUARIO) */}
+      <Drawer anchor="right" open={drawerAbierto} onClose={() => setDrawerAbierto(false)}>
+        <Box sx={{ width: 450, p: 3, bgcolor: '#101F33', color: 'white', height: '100%', overflowY: 'auto' }}>
+          {usrSeleccionado && (
+            <>
+              <Typography variant="h6" color="primary.light" sx={{ mb: 2, display: 'flex', alignItems: 'center', gap: 1 }}>
+                <AssignmentIndIcon /> Auditoría de Usuario
+              </Typography>
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, mb: 3 }}>
+                <PersonIcon sx={{ fontSize: 40, color: 'rgba(255,255,255,0.7)' }} />
+                <Box>
+                  <Typography variant="subtitle1" sx={{ fontWeight: 'bold' }}>{usrSeleccionado.nombre}</Typography>
+                  <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.6)' }}>ID: {usrSeleccionado.id} | {usrSeleccionado.rol}</Typography>
+                </Box>
+              </Box>
+              
+              <Divider sx={{ mb: 2, borderColor: 'rgba(255,255,255,0.2)' }} />
+              <Typography variant="subtitle2" sx={{ mb: 2, color: 'rgba(255,255,255,0.7)' }}>
+                Historial de Actividades (Más reciente primero)
+              </Typography>
+              
+              <List sx={{ bgcolor: 'rgba(255,255,255,0.05)', borderRadius: 1 }}>
+                {/* ORDENAMOS LOS LOGS POR FECHA DESCENDENTE */}
+                {[...usrSeleccionado.logs].sort((a, b) => new Date(b.fecha).getTime() - new Date(a.fecha).getTime()).map((log, idx) => (
+                  <ListItem key={idx} alignItems="flex-start" sx={{ pb: 2, borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
+                    <ListItemIcon sx={{ minWidth: 35 }}>
+                      <HistoryIcon sx={{ color: 'rgba(255,255,255,0.5)', fontSize: 20 }} />
+                    </ListItemIcon>
+                    <ListItemText 
+                      primary={<Typography variant="body2" sx={{ fontWeight: 'bold', color: 'white' }}>{log.accion}</Typography>}
+                      secondary={
+                        <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.6)', display: 'block', mt: 0.5 }}>
+                          {log.fecha} — Módulo: {log.modulo}
+                        </Typography>
+                      }
+                    />
+                  </ListItem>
+                ))}
+              </List>
+            </>
+          )}
+        </Box>
+      </Drawer>
     </Box>
   );
 }

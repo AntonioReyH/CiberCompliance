@@ -1,109 +1,197 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { 
   Box, Paper, Typography, Table, TableBody, TableCell, TableContainer, 
   TableHead, TableRow, Chip, IconButton, Tooltip, TextField, 
-  InputAdornment, Button, CircularProgress, Alert
+  InputAdornment, Button, Alert, Dialog, DialogTitle, DialogContent, 
+  DialogActions, Checkbox, Drawer, List, ListItem, 
+  ListItemIcon, ListItemText, Divider 
 } from '@mui/material';
 import GavelIcon from '@mui/icons-material/Gavel';
 import SearchIcon from '@mui/icons-material/Search';
-import OpenInNewIcon from '@mui/icons-material/OpenInNew';
-import ArticleIcon from '@mui/icons-material/Article';
+import SyncIcon from '@mui/icons-material/Sync';
 import HistoryIcon from '@mui/icons-material/History';
+import ManageSearchIcon from '@mui/icons-material/ManageSearch';
+import AddCircleIcon from '@mui/icons-material/AddCircle';
+import DeleteIcon from '@mui/icons-material/Delete';
+import AssignmentTurnedInIcon from '@mui/icons-material/AssignmentTurnedIn';
+
+// 1. INTERFACES ACTUALIZADAS
+interface LogItem {
+  fecha: string;
+  usuario: string;
+  accion: string;
+}
 
 interface Normativa {
   id: string;
   titulo: string;
-  tipo: 'Ley' | 'Decreto Supremo' | 'Normativa CMF' | 'Resolución ANCI';
+  tipo: string; // 'Ley' | 'Decreto Supremo' | 'Resolución' | 'Norma Interna'
   alcance: string;
-  estado: 'Vigente' | 'En Reforma' | 'En Consulta' | 'Derogada';
+  estado: 'Vigente' | 'Espera a entrada en vigencia' | 'Promulgada' | 'Derogada';
   fechaPublicacion: string;
+  origen: 'Repositorio Oficial' | 'Interna';
+  logs: LogItem[];
 }
 
-interface HistorialModificacion {
-  autor: string;
-  fecha: string;
-  mensaje: string;
-  url: string;
+type TipoCambio = 'Nuevo' | 'Eliminado' | 'Modificado' | 'Igual';
+
+interface AnalisisCambio {
+  id: string;
+  tipo: TipoCambio;
+  remoto: any | null;
+  local: Normativa | null;
+  seleccionado: boolean;
 }
+
+// 2. BASE DE DATOS LOCAL SIMULADA
+const BD_LOCAL_MOCK: Normativa[] = [
+  { 
+    id: 'Ley 21.663', titulo: 'Ley Marco de Ciberseguridad', tipo: 'Ley', 
+    alcance: 'Servicios Esenciales y OIV', estado: 'Promulgada', fechaPublicacion: '2024-03-26', 
+    origen: 'Repositorio Oficial', 
+    logs: [{ fecha: '2026-09-01 09:00', usuario: 'Admin_Sistema', accion: 'Importación inicial de la ley' }] 
+  },
+  { 
+    id: 'POL-INT-001', titulo: 'Política Interna de Uso de Dispositivos Móviles (BYOD)', tipo: 'Norma Interna', 
+    alcance: 'Todos los colaboradores', estado: 'Vigente', fechaPublicacion: '2025-01-10', 
+    origen: 'Interna', 
+    logs: [{ fecha: '2026-09-05 11:30', usuario: 'Admin_Sistema', accion: 'Norma interna corporativa creada' }] 
+  }
+];
 
 export default function LeyesView() {
   const [searchTerm, setSearchTerm] = useState('');
-  const [normativas, setNormativas] = useState<Normativa[]>([]);
-  const [historial, setHistorial] = useState<HistorialModificacion | null>(null);
-  const [cargando, setCargando] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [normativas, setNormativas] = useState<Normativa[]>(BD_LOCAL_MOCK);
+  
+  // Estados del Motor de Importación
+  const [modalSyncAbierto, setModalSyncAbierto] = useState(false);
+  const [analisis, setAnalisis] = useState<AnalisisCambio[]>([]);
+  const [sincronizando, setSincronizando] = useState(false);
 
-  // CONFIGURACIÓN GITHUB DEL USUARIO
+  // Estados del Drawer (Logs)
+  const [drawerAbierto, setDrawerAbierto] = useState(false);
+  const [normaSeleccionada, setNormaSeleccionada] = useState<Normativa | null>(null);
+
   const GITHUB_USER = 'AntonioReyH'; 
   const GITHUB_REPO = 'cibercompliance-datos-abiertos'; 
-  const FILE_PATH = 'leyes_normativas.json'; // Archivo JSON específico para las leyes
+  const FILE_PATH = 'leyes_normativas.json';
 
-  useEffect(() => {
-    const fetchDatosDesdeGitHub = async () => {
-      try {
-        // 1. PRIMERO: Descargar el historial de auditoría de la API
-        const apiCommitsUrl = `https://api.github.com/repos/${GITHUB_USER}/${GITHUB_REPO}/commits?path=${FILE_PATH}&per_page=1`;
-        // Agregamos un timestamp para forzar al navegador a ignorar su caché local
-        const resCommits = await fetch(`${apiCommitsUrl}&t=${new Date().getTime()}`);
-        const dataCommits = await resCommits.json();
+  // --- MOTOR DE IMPORTACIÓN (DIFF) ---
+  const iniciarSincronizacion = async () => {
+    setSincronizando(true);
+    setModalSyncAbierto(true);
+    try {
+      const resCommits = await fetch(`https://api.github.com/repos/${GITHUB_USER}/${GITHUB_REPO}/commits?path=${FILE_PATH}&per_page=1&t=${new Date().getTime()}`);
+      const dataCommits = await resCommits.json();
+      const commitSha = dataCommits.length > 0 ? dataCommits[0].sha : 'main';
+      
+      const resLeyes = await fetch(`https://raw.githubusercontent.com/${GITHUB_USER}/${GITHUB_REPO}/${commitSha}/${FILE_PATH}`);
+      const datosRemotos: any[] = await resLeyes.json();
 
-        let commitSha = 'main'; // Fallback por defecto
+      const nuevosAnalisis: AnalisisCambio[] = [];
+      const idsProcesados = new Set<string>();
 
-        if (dataCommits.length > 0) {
-          const ultimoCommit = dataCommits[0];
-          commitSha = ultimoCommit.sha; // Extraemos el hash único criptográfico
-
-          setHistorial({
-            autor: ultimoCommit.commit.author.name,
-            fecha: new Date(ultimoCommit.commit.author.date).toLocaleString('es-CL'),
-            mensaje: ultimoCommit.commit.message,
-            url: ultimoCommit.html_url
-          });
+      // Comparar lo que viene del repositorio
+      datosRemotos.forEach(remoto => {
+        idsProcesados.add(remoto.id);
+        const local = normativas.find(n => n.id === remoto.id);
+        if (!local) {
+          nuevosAnalisis.push({ id: remoto.id, tipo: 'Nuevo', remoto, local: null, seleccionado: true });
+        } else {
+          const esIgual = local.titulo === remoto.titulo && local.estado === remoto.estado;
+          nuevosAnalisis.push({ id: remoto.id, tipo: esIgual ? 'Igual' : 'Modificado', remoto, local, seleccionado: !esIgual });
         }
+      });
 
-        // 2. SEGUNDO: Descargar el JSON usando el HASH exacto (evita el caché de GitHub y no genera CORS)
-        const rawUrl = `https://raw.githubusercontent.com/${GITHUB_USER}/${GITHUB_REPO}/${commitSha}/${FILE_PATH}`;
-        
-        // Petición simple sin headers personalizados para que GitHub lo permita
-        const resLeyes = await fetch(rawUrl);
-        
-        if (!resLeyes.ok) throw new Error('No se pudo conectar con el repositorio legal público.');
-        const dataLeyes = await resLeyes.json();
-        setNormativas(dataLeyes);
+      // Revisar eliminados (Omitimos las normas internas, esas nunca se eliminan por sync)
+      normativas.forEach(local => {
+        if (local.origen === 'Repositorio Oficial' && !idsProcesados.has(local.id)) {
+          nuevosAnalisis.push({ id: local.id, tipo: 'Eliminado', remoto: null, local, seleccionado: false });
+        }
+      });
 
-      } catch (err: any) {
-        setError(err.message);
-      } finally {
-        setCargando(false);
-      }
-    };
-
-    fetchDatosDesdeGitHub();
-  }, []);
-
-  const getTipoColor = (tipo: Normativa['tipo']) => {
-    switch (tipo) {
-      case 'Ley': return 'primary';
-      case 'Decreto Supremo': return 'secondary';
-      case 'Normativa CMF': return 'info';
-      case 'Resolución ANCI': return 'warning';
-      default: return 'default';
+      setAnalisis(nuevosAnalisis);
+    } catch (err) {
+      alert("Error al conectar con el repositorio legal.");
+      setModalSyncAbierto(false);
+    } finally {
+      setSincronizando(false);
     }
   };
 
+  const aplicarCambiosSeleccionados = () => {
+    let nuevasNormativas = [...normativas];
+    const fechaLog = new Date().toLocaleString('es-CL');
+
+    analisis.filter(a => a.seleccionado).forEach(cambio => {
+      if (cambio.tipo === 'Nuevo' && cambio.remoto) {
+        nuevasNormativas.push({
+          ...cambio.remoto, 
+          origen: 'Repositorio Oficial',
+          logs: [{ fecha: fechaLog, usuario: 'Admin_Sistema', accion: 'Cuerpo legal importado desde repositorio oficial' }]
+        });
+      } else if (cambio.tipo === 'Modificado' && cambio.remoto) {
+        nuevasNormativas = nuevasNormativas.map(n => n.id === cambio.id ? { 
+          ...n, ...cambio.remoto, 
+          logs: [...n.logs, { fecha: fechaLog, usuario: 'Admin_Sistema', accion: 'Actualización de estado o texto legal desde Repositorio' }] 
+        } : n);
+      } else if (cambio.tipo === 'Eliminado') {
+        nuevasNormativas = nuevasNormativas.filter(n => n.id !== cambio.id);
+      }
+    });
+
+    setNormativas(nuevasNormativas);
+    setModalSyncAbierto(false);
+  };
+
+  const toggleSeleccionAnalisis = (id: string) => {
+    setAnalisis(prev => prev.map(a => a.id === id ? { ...a, seleccionado: !a.seleccionado } : a));
+  };
+
+  // --- GESTIÓN DE NORMAS INTERNAS (Feedback Profesor) ---
+  const agregarNormaInterna = () => {
+    const nuevaNorma: Normativa = {
+      id: `INT-${Math.floor(Math.random() * 1000)}`,
+      titulo: 'Nueva Regla/Política Interna',
+      tipo: 'Norma Interna',
+      alcance: 'Especificar alcance...',
+      estado: 'Vigente',
+      fechaPublicacion: new Date().toISOString().split('T')[0],
+      origen: 'Interna',
+      logs: [{ fecha: new Date().toLocaleString('es-CL'), usuario: 'Admin_Sistema', accion: 'Norma interna agregada manualmente' }]
+    };
+    setNormativas([nuevaNorma, ...normativas]);
+  };
+
+  const eliminarNormaInterna = (id: string) => {
+    if (confirm("¿Está seguro de eliminar esta norma interna?")) {
+      setNormativas(normativas.filter(n => n.id !== id));
+    }
+  };
+
+  // --- UI HELPERS ---
   const getEstadoColor = (estado: Normativa['estado']) => {
     switch (estado) {
       case 'Vigente': return 'success';
-      case 'En Reforma': return 'warning';
-      case 'En Consulta': return 'info';
+      case 'Promulgada': return 'info';
+      case 'Espera a entrada en vigencia': return 'warning';
       case 'Derogada': return 'error';
       default: return 'default';
     }
   };
 
-  const normativasFiltradas = normativas.filter(norma => 
-    norma.titulo.toLowerCase().includes(searchTerm.toLowerCase()) || 
-    norma.id.toLowerCase().includes(searchTerm.toLowerCase())
+  const getTipoCambioColor = (tipo: TipoCambio) => {
+    switch(tipo){
+      case 'Nuevo': return 'success';
+      case 'Eliminado': return 'error';
+      case 'Modificado': return 'warning';
+      default: return 'default';
+    }
+  };
+
+  const normativasFiltradas = normativas.filter(n => 
+    n.titulo.toLowerCase().includes(searchTerm.toLowerCase()) || 
+    n.id.toLowerCase().includes(searchTerm.toLowerCase())
   );
 
   return (
@@ -117,30 +205,24 @@ export default function LeyesView() {
               <GavelIcon /> Biblioteca Legal y Normativa
             </Typography>
             <Typography variant="body2" color="text.secondary">
-              Repositorio centralizado de los marcos regulatorios aplicables. Sincronizado en tiempo real.
+              Gestión estricta de leyes oficiales (solo lectura local) y adición de normativas internas de la empresa.
             </Typography>
           </Box>
-          <Button variant="outlined" startIcon={<ArticleIcon />}>
-            Proponer Nueva Normativa
-          </Button>
+          <Box sx={{ display: 'flex', gap: 2 }}>
+            <Button variant="outlined" color="primary" startIcon={<AddCircleIcon />} onClick={agregarNormaInterna}>
+              Añadir Norma Interna
+            </Button>
+            <Button variant="contained" color="secondary" startIcon={<SyncIcon />} onClick={iniciarSincronizacion}>
+              Sincronizar Repositorio Oficial
+            </Button>
+          </Box>
         </Box>
-
-        {/* Panel de Trazabilidad y Auditoría */}
-        {!cargando && historial && (
-          <Alert severity="info" icon={<HistoryIcon />} sx={{ mb: 3 }}>
-            <strong>Última actualización legal:</strong> {historial.fecha} por <strong>{historial.autor}</strong>.<br/>
-            <strong>Justificación (Commit):</strong> "{historial.mensaje}". <br/>
-            <a href={historial.url} target="_blank" rel="noreferrer">Ver registro de cambios criptográficos en GitHub</a>.
-          </Alert>
-        )}
-
-        {error && <Alert severity="error" sx={{ mb: 3 }}>{error}</Alert>}
 
         {/* Buscador */}
         <Box sx={{ display: 'flex', mb: 3 }}>
           <TextField
             size="small"
-            placeholder="Buscar por nombre de ley, decreto o ID..."
+            placeholder="Buscar por nombre de ley, norma o ID..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             sx={{ flexGrow: 1, maxWidth: 500 }}
@@ -153,57 +235,145 @@ export default function LeyesView() {
           <Table aria-label="Tabla de normativas legales">
             <TableHead sx={{ bgcolor: 'rgba(0, 0, 0, 0.04)' }}>
               <TableRow>
-                <TableCell><strong>Cuerpo Legal</strong></TableCell>
+                <TableCell><strong>Cuerpo Legal / ID</strong></TableCell>
                 <TableCell><strong>Título</strong></TableCell>
                 <TableCell><strong>Tipo</strong></TableCell>
-                <TableCell><strong>Alcance de Aplicación</strong></TableCell>
                 <TableCell><strong>Estado</strong></TableCell>
-                <TableCell align="center"><strong>Texto Oficial</strong></TableCell>
+                <TableCell><strong>Origen</strong></TableCell>
+                <TableCell align="center"><strong>Acciones y Logs</strong></TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
-              {cargando ? (
-                <TableRow>
-                  <TableCell colSpan={6} align="center" sx={{ py: 5 }}>
-                    <CircularProgress />
-                    <Typography variant="body2" sx={{ mt: 2 }}>Sincronizando con repositorio legal auditable...</Typography>
+              {normativasFiltradas.map((norma) => (
+                <TableRow key={norma.id} hover>
+                  <TableCell sx={{ fontWeight: 'bold' }}>{norma.id}</TableCell>
+                  <TableCell>{norma.titulo}</TableCell>
+                  <TableCell>{norma.tipo}</TableCell>
+                  <TableCell>
+                    <Chip label={norma.estado} color={getEstadoColor(norma.estado)} size="small" />
                   </TableCell>
-                </TableRow>
-              ) : normativasFiltradas.length > 0 ? (
-                normativasFiltradas.map((norma) => (
-                  <TableRow key={norma.id} hover>
-                    <TableCell sx={{ fontWeight: 'bold' }}>{norma.id}</TableCell>
-                    <TableCell>{norma.titulo}</TableCell>
-                    <TableCell>
-                      <Chip label={norma.tipo} color={getTipoColor(norma.tipo)} size="small" variant="outlined" />
-                    </TableCell>
-                    <TableCell>{norma.alcance}</TableCell>
-                    <TableCell>
-                      <Chip label={norma.estado} color={getEstadoColor(norma.estado)} size="small" />
-                    </TableCell>
-                    <TableCell align="center">
-                      <Tooltip title="Ver texto original (Diario Oficial / BCN)">
-                        <IconButton size="small" color="primary">
-                          <OpenInNewIcon />
+                  <TableCell>
+                    <Chip 
+                      label={norma.origen} 
+                      size="small" 
+                      variant={norma.origen === 'Repositorio Oficial' ? 'filled' : 'outlined'} 
+                      color={norma.origen === 'Repositorio Oficial' ? 'primary' : 'default'} 
+                    />
+                  </TableCell>
+                  <TableCell align="center">
+                    <Tooltip title="Ver Trazabilidad y Logs">
+                      <IconButton size="small" color="primary" onClick={() => { setNormaSeleccionada(norma); setDrawerAbierto(true); }}>
+                        <ManageSearchIcon />
+                      </IconButton>
+                    </Tooltip>
+                    {/* Restricción: Solo se pueden eliminar normas INTERNAS */}
+                    {norma.origen === 'Interna' && (
+                      <Tooltip title="Eliminar Norma Interna">
+                        <IconButton size="small" color="error" onClick={() => eliminarNormaInterna(norma.id)}>
+                          <DeleteIcon />
                         </IconButton>
                       </Tooltip>
-                    </TableCell>
-                  </TableRow>
-                ))
-              ) : (
-                <TableRow>
-                  <TableCell colSpan={6} align="center" sx={{ py: 3 }}>
-                    <Typography variant="body1" color="text.secondary">
-                      No se encontraron normativas.
-                    </Typography>
+                    )}
                   </TableCell>
                 </TableRow>
-              )}
+              ))}
             </TableBody>
           </Table>
         </TableContainer>
 
       </Paper>
+
+      {/* MODAL DE IMPORTACIÓN (DIFF VIEWER) */}
+      <Dialog open={modalSyncAbierto} onClose={() => setModalSyncAbierto(false)} maxWidth="md" fullWidth>
+        <DialogTitle sx={{ bgcolor: '#101F33', color: 'white', display: 'flex', alignItems: 'center', gap: 1 }}>
+          <SyncIcon /> Gestión de Importación Legal
+        </DialogTitle>
+        <DialogContent sx={{ mt: 2 }}>
+          <Alert severity="warning" sx={{ mb: 3 }}>
+            Revisión de actualizaciones del repositorio oficial. Las "Normas Internas" no se ven afectadas por esta sincronización.
+          </Alert>
+          {sincronizando ? <Typography>Verificando hashes criptográficos...</Typography> : (
+            <Table size="small">
+              <TableHead>
+                <TableRow>
+                  <TableCell><strong>Aplicar</strong></TableCell>
+                  <TableCell><strong>ID</strong></TableCell>
+                  <TableCell><strong>Cambio Detectado</strong></TableCell>
+                  <TableCell><strong>Detalle</strong></TableCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {analisis.map(cambio => (
+                  <TableRow key={cambio.id}>
+                    <TableCell>
+                      <Checkbox 
+                        checked={cambio.seleccionado} 
+                        onChange={() => toggleSeleccionAnalisis(cambio.id)}
+                        disabled={cambio.tipo === 'Igual'}
+                      />
+                    </TableCell>
+                    <TableCell><strong>{cambio.id}</strong></TableCell>
+                    <TableCell>
+                      <Chip label={cambio.tipo} color={getTipoCambioColor(cambio.tipo)} size="small" variant={cambio.tipo === 'Igual' ? 'outlined' : 'filled'}/>
+                    </TableCell>
+                    <TableCell sx={{ fontSize: '0.8rem' }}>
+                      {cambio.tipo === 'Modificado' ? `Estado Remoto: ${cambio.remoto.estado}` : 
+                       cambio.tipo === 'Nuevo' ? `Nueva ley detectada en el repositorio.` : 
+                       cambio.tipo === 'Eliminado' ? `Ley derogada o removida del repositorio.` : 'Sin cambios.'}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </DialogContent>
+        <DialogActions sx={{ p: 3 }}>
+          <Button onClick={() => setModalSyncAbierto(false)} color="inherit">Cancelar</Button>
+          <Button onClick={aplicarCambiosSeleccionados} variant="contained" color="primary" disabled={sincronizando}>
+            Importar Seleccionados
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* DRAWER DE SEGUIMIENTO (LOGS POR LEY) */}
+      {/* DRAWER DE SEGUIMIENTO (LOGS POR LEY) - MODO OSCURO */}
+      <Drawer anchor="right" open={drawerAbierto} onClose={() => setDrawerAbierto(false)}>
+        <Box sx={{ width: 400, p: 3, bgcolor: '#101F33', color: 'white', height: '100%' }}>
+          {normaSeleccionada && (
+            <>
+              <Typography variant="h6" color="primary.light" sx={{ mb: 2, display: 'flex', alignItems: 'center', gap: 1 }}>
+                <HistoryIcon /> Trazabilidad de la Norma
+              </Typography>
+              <Chip label={normaSeleccionada.id} color="primary" sx={{ mb: 2 }} />
+              <Typography variant="body2" sx={{ mb: 1 }}>
+                <strong>Título:</strong> {normaSeleccionada.titulo}
+              </Typography>
+              <Typography variant="body2" sx={{ mb: 3 }}>
+                <strong>Origen:</strong> {normaSeleccionada.origen}
+              </Typography>
+              
+              <Divider sx={{ mb: 2, borderColor: 'rgba(255,255,255,0.2)' }} />
+              <Typography variant="subtitle2" sx={{ mb: 2, color: 'rgba(255,255,255,0.7)' }}>
+                Historial de Interacciones (Logs)
+              </Typography>
+              
+              <List sx={{ bgcolor: 'rgba(255,255,255,0.05)', borderRadius: 1 }}>
+                {normaSeleccionada.logs.map((log, idx) => (
+                  <ListItem key={idx} alignItems="flex-start" sx={{ pb: 0 }}>
+                    <ListItemIcon sx={{ minWidth: 35 }}>
+                      <AssignmentTurnedInIcon sx={{ color: 'rgba(255,255,255,0.7)', fontSize: 20 }} />
+                    </ListItemIcon>
+                    <ListItemText 
+                      primary={<Typography variant="body2" sx={{ fontWeight: 'bold', color: 'white' }}>{log.accion}</Typography>}
+                      secondary={<Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.6)' }}>{log.fecha} — Por: {log.usuario}</Typography>}
+                    />
+                  </ListItem>
+                ))}
+              </List>
+            </>
+          )}
+        </Box>
+      </Drawer>
     </Box>
   );
 }
