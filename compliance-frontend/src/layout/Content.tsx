@@ -25,7 +25,14 @@ import PrivacyTipIcon from '@mui/icons-material/PrivacyTip';
 
 export default function Content() {
   return (
-    <Box sx={{ width: '100%' }}>
+    <Box
+      sx={{
+        width: '100%',
+        minWidth: 0,
+        minHeight: '100%',
+        boxSizing: 'border-box',
+      }}
+    >
       
       {/* 1. SECCIÓN DE ALERTAS Y RECORDATORIOS (Feedback del Profesor) */}
       <Box sx={{ mb: 4 }}>

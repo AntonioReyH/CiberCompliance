@@ -1,57 +1,63 @@
 import { useState } from 'react';
 import { 
-  Box, Paper, Typography, TextField, Button, MenuItem, 
-  FormControlLabel, Checkbox, Divider, Alert, Table, 
-  TableBody, TableCell, TableContainer, TableHead, TableRow, 
-  Chip, IconButton, Tooltip
+  Box, Paper, Typography, Table, TableBody, TableCell, TableContainer, 
+  TableHead, TableRow, Chip, IconButton, Tooltip, TextField, 
+  InputAdornment, Button, Drawer, List, ListItem, 
+  ListItemText, Divider, Dialog, DialogTitle, DialogContent, DialogActions,
+  MenuItem
 } from '@mui/material';
-import Grid from '@mui/material/Grid';
+import BugReportIcon from '@mui/icons-material/BugReport';
+import SearchIcon from '@mui/icons-material/Search';
+import ManageSearchIcon from '@mui/icons-material/ManageSearch';
+import EditIcon from '@mui/icons-material/Edit';
 import SendIcon from '@mui/icons-material/Send';
-import SecurityIcon from '@mui/icons-material/Security';
-import RadarIcon from '@mui/icons-material/Radar';
-import FingerprintIcon from '@mui/icons-material/Fingerprint';
-import AddIcon from '@mui/icons-material/Add';
-import ArrowBackIcon from '@mui/icons-material/ArrowBack';
-import VisibilityIcon from '@mui/icons-material/Visibility';
+import HistoryIcon from '@mui/icons-material/History';
 import WarningAmberIcon from '@mui/icons-material/WarningAmber';
 
-// Categorías extraídas de la normativa legal
-const TIPOS_INCIDENTE = [
-  'Ejecución no autorizada de código',
-  'Ataque DDoS (Denegación de Servicio)',
-  'Exfiltración y/o exposición de datos',
-  'Intrusión / Compromiso de cuentas',
-  'Vulneración de Infraestructura Crítica'
-];
-
-// Interfaz para la tabla de incidentes recientes
-interface IncidenteReciente {
+interface Incidente {
   id: string;
-  titulo: string;
-  fecha: string;
-  peligrosidad: 'Crítico' | 'Muy Alto' | 'Alto' | 'Medio' | 'Bajo';
-  estado: 'En Mitigación' | 'Reportado' | 'Análisis Forense';
-  alertaCmf: boolean;
+  tipo: string;
+  descripcion: string;
+  nivel: 'Crítico' | 'Muy Alto' | 'Alto' | 'Medio' | 'Bajo';
+  estado: 'Registrado' | 'En Mitigación' | 'Reportado ANCI' | 'Cerrado';
+  fechaDeteccion: string;
+  logs: { fecha: string; usuario: string; accion: string }[];
 }
 
-const INCIDENTES_MOCK: IncidenteReciente[] = [
-  { id: 'INC-2026-089', titulo: 'Intento de acceso con vulneración de credenciales', fecha: '2026-09-08 05:15', peligrosidad: 'Medio', estado: 'En Mitigación', alertaCmf: false },
-  { id: 'INC-2026-088', titulo: 'Ataque de amplificación DNS/NTP a nodo central', fecha: '2026-09-07 23:40', peligrosidad: 'Alto', estado: 'Análisis Forense', alertaCmf: true },
-  { id: 'INC-2026-087', titulo: 'Distribución de malware en red interna', peligrosidad: 'Crítico', fecha: '2026-09-05 14:20', estado: 'Reportado', alertaCmf: true },
+const MOCK_INCIDENTES: Incidente[] = [
+  {
+    id: 'INC-2026-001', tipo: 'Intento de Intrusión (Fuerza Bruta)', descripcion: 'Múltiples intentos de acceso fallidos al servidor principal.',
+    nivel: 'Alto', estado: 'En Mitigación', fechaDeteccion: '2026-09-20 14:30',
+    logs: [{ fecha: '2026-09-20 14:30', usuario: 'SIEM_Auto', accion: 'Incidente detectado automáticamente' }]
+  },
+  {
+    id: 'INC-2026-002', tipo: 'Phishing', descripcion: 'Envío de correos fraudulentos suplantando a la gerencia.',
+    nivel: 'Medio', estado: 'Reportado ANCI', fechaDeteccion: '2026-09-18 09:15',
+    logs: [{ fecha: '2026-09-18 10:00', usuario: 'Admin_Sistema', accion: 'Reporte enviado a la ANCI' }]
+  }
 ];
 
 export default function IncidentesView() {
-  // ESTADO QUE CONTROLA QUÉ PANTALLA SE VE
-  const [vistaActiva, setVistaActiva] = useState<'lista' | 'formulario'>('lista');
-  const [esEsencial, setEsEsencial] = useState(false);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [incidentes, setIncidentes] = useState<Incidente[]>(MOCK_INCIDENTES);
+  
+  const [drawerAbierto, setDrawerAbierto] = useState(false);
+  const [incidenteSel, setIncidenteSel] = useState<Incidente | null>(null);
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    alert('Incidente y metadata de trazabilidad reportados exitosamente (Simulación).');
-    setVistaActiva('lista'); // Vuelve a la lista tras enviar
+  const [modalAbierto, setModalAbierto] = useState(false);
+  const [incidenteEdit, setIncidenteEdit] = useState<Incidente | null>(null);
+
+  const guardarEdicion = () => {
+    if (incidenteEdit) {
+      setIncidentes(prev => prev.map(i => i.id === incidenteEdit.id ? {
+        ...incidenteEdit,
+        logs: [...i.logs, { fecha: new Date().toLocaleString('es-CL'), usuario: 'Admin_Sistema', accion: `Estado actualizado a: ${incidenteEdit.estado}` }]
+      } : i));
+      setModalAbierto(false);
+    }
   };
 
-  const getPeligrosidadColor = (nivel: IncidenteReciente['peligrosidad']) => {
+  const getNivelColor = (nivel: string) => {
     switch (nivel) {
       case 'Crítico': return 'error';
       case 'Muy Alto': return 'error';
@@ -63,218 +69,115 @@ export default function IncidentesView() {
   };
 
   return (
-    <Box sx={{ width: '100%' }}>
-      <Paper elevation={2} sx={{ p: 4, width: '100%' }}>
+    <Box sx={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column' }}>
+      <Paper elevation={0} sx={{ p: 3, flexGrow: 1, borderRadius: 0, border: '1px solid #e0e0e0', display: 'flex', flexDirection: 'column' }}>
         
-        {/* --- CABECERA DINÁMICA DE LA VISTA --- */}
         <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', mb: 3 }}>
           <Box>
-            <Typography variant="h5" color="primary" sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-              <SecurityIcon /> 
-              {vistaActiva === 'lista' ? 'Monitor de Eventos e Incidentes' : 'Registro de Nuevo Incidente'}
+            <Typography variant="h5" color="primary" sx={{ display: 'flex', alignItems: 'center', gap: 1, fontWeight: 'bold' }}>
+              <BugReportIcon sx={{ borderRadius: 0 }} /> Gestión de Incidentes de Ciberseguridad
             </Typography>
             <Typography variant="body2" color="text.secondary">
-              {vistaActiva === 'lista' 
-                ? 'Monitoreo continuo y trazabilidad de ciberataques reportados.' 
-                : 'Formulario forense para notificación a la ANCI y CMF.'}
+              Registro, mitigación y trazabilidad para reportes a la ANCI.
             </Typography>
           </Box>
-          
-          {/* BOTÓN SUPERIOR QUE ALTERNA LAS VISTAS */}
-          {vistaActiva === 'lista' ? (
-            <Button 
-              variant="contained" 
-              color="error" 
-              startIcon={<AddIcon />}
-              onClick={() => setVistaActiva('formulario')}
-            >
-              Registrar Nuevo Incidente
-            </Button>
-          ) : (
-            <Button 
-              variant="outlined" 
-              startIcon={<ArrowBackIcon />}
-              onClick={() => setVistaActiva('lista')}
-            >
-              Volver al Historial
-            </Button>
-          )}
+          <Button variant="contained" color="error" startIcon={<WarningAmberIcon />} sx={{ borderRadius: 0 }}>
+            Declarar Nuevo Incidente
+          </Button>
         </Box>
 
-        <Divider sx={{ mb: 4 }} />
+        <Box sx={{ display: 'flex', mb: 3 }}>
+          <TextField size="small" placeholder="Buscar incidente..." value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} sx={{ flexGrow: 1, maxWidth: 500, '& .MuiOutlinedInput-root': { borderRadius: 0 } }} slotProps={{ input: { startAdornment: (<InputAdornment position="start"><SearchIcon color="action" /></InputAdornment>) } }} />
+        </Box>
 
-        {/* =========================================
-            VISTA 1: LISTA DE INCIDENTES RECIENTES
-        ============================================= */}
-        {vistaActiva === 'lista' && (
-          <Box>
-            <Alert severity="info" sx={{ mb: 3 }}>
-              Se deben analizar los eventos para comprender los objetivos y métodos de ataque empleados, correlacionando datos de múltiples fuentes.
-            </Alert>
-            
-            <TableContainer variant="outlined" component={Paper}>
-              <Table aria-label="Tabla de incidentes">
-                <TableHead sx={{ bgcolor: 'rgba(0, 0, 0, 0.04)' }}>
-                  <TableRow>
-                    <TableCell><strong>ID</strong></TableCell>
-                    <TableCell><strong>Descripción / Título</strong></TableCell>
-                    <TableCell><strong>Fecha Detección</strong></TableCell>
-                    <TableCell><strong>Peligrosidad</strong></TableCell>
-                    <TableCell><strong>Estado</strong></TableCell>
-                    <TableCell align="center"><strong>Acciones</strong></TableCell>
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {INCIDENTES_MOCK.map((inc) => (
-                    <TableRow key={inc.id} hover>
-                      <TableCell sx={{ fontWeight: 'bold' }}>{inc.id}</TableCell>
-                      <TableCell>
-                        {inc.titulo}
-                        {/* Alerta si requiere reporte inmediato a la CMF (Plazo 30 min) */}
-                        {inc.alertaCmf && (
-                          <Tooltip title="Requiere reporte en plazo máximo de 30 minutos a la CMF">
-                            <WarningAmberIcon color="warning" sx={{ fontSize: 16, ml: 1, verticalAlign: 'middle' }} />
-                          </Tooltip>
-                        )}
-                      </TableCell>
-                      <TableCell>{inc.fecha}</TableCell>
-                      <TableCell>
-                        <Chip label={inc.peligrosidad} color={getPeligrosidadColor(inc.peligrosidad)} size="small" />
-                      </TableCell>
-                      <TableCell>{inc.estado}</TableCell>
-                      <TableCell align="center">
-                        <Tooltip title="Ver Trazabilidad Completa">
-                          <IconButton size="small" color="primary">
-                            <VisibilityIcon />
-                          </IconButton>
-                        </Tooltip>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </TableContainer>
-          </Box>
-        )}
-
-        {/* =========================================
-            VISTA 2: FORMULARIO FORENSE DE REGISTRO
-        ============================================= */}
-        {vistaActiva === 'formulario' && (
-          <form onSubmit={handleSubmit}>
-            <Grid container spacing={3}>
-              
-              {/* --- SECCIÓN 1: DATOS GENERALES --- */}
-              <Grid size={{ xs: 12 }}>
-                <Typography variant="subtitle1" color="primary" sx={{ fontWeight: 'bold', mt: 1 }}>
-                  1. Clasificación del Incidente
-                </Typography>
-                <Divider sx={{ mb: 2 }} />
-              </Grid>
-
-              <Grid size={{ xs: 12, md: 8 }}>
-                <TextField fullWidth label="Título breve del incidente" variant="outlined" required />
-              </Grid>
-              <Grid size={{ xs: 12, md: 4 }}>
-                <TextField
-                  fullWidth
-                  select
-                  label="Tipo de Incidente"
-                  defaultValue={TIPOS_INCIDENTE[0]}
-                >
-                  {TIPOS_INCIDENTE.map((tipo) => (
-                    <MenuItem key={tipo} value={tipo}>
-                      {tipo}
-                    </MenuItem>
-                  ))}
-                </TextField>
-              </Grid>
-
-              <Grid size={{ xs: 12, md: 6 }}>
-                <TextField
-                  fullWidth
-                  label="Fecha y hora de detección"
-                  type="datetime-local"
-                  slotProps={{ inputLabel: { shrink: true } }}
-                  required
-                />
-              </Grid>
-              <Grid size={{ xs: 12, md: 6 }} sx={{ display: 'flex', alignItems: 'center' }}>
-                <FormControlLabel
-                  control={
-                    <Checkbox 
-                      checked={esEsencial} 
-                      onChange={(e) => setEsEsencial(e.target.checked)} 
-                      color="error" 
-                    />
-                  }
-                  label="¿Afecta la provisión de Servicios Esenciales u OIV?"
-                />
-              </Grid>
-
-              {/* --- SECCIÓN 2: TRAZABILIDAD DEL ATAQUE --- */}
-              <Grid size={{ xs: 12 }}>
-                <Typography variant="subtitle1" color="primary" sx={{ fontWeight: 'bold', mt: 2, display: 'flex', alignItems: 'center', gap: 1 }}>
-                  <RadarIcon fontSize="small" /> 2. Trazabilidad del Origen (Atacante / Vector)
-                </Typography>
-                <Divider sx={{ mb: 2 }} />
-              </Grid>
-
-              <Grid size={{ xs: 12, md: 4 }}>
-                <TextField fullWidth label="Dirección IP de Origen (Atacante)" placeholder="Ej: 192.168.1.100" />
-              </Grid>
-              <Grid size={{ xs: 12, md: 4 }}>
-                <TextField fullWidth label="Ubicación Geográfica Estimada" placeholder="Ej: Santiago, Chile / ASN 12345" />
-              </Grid>
-              <Grid size={{ xs: 12, md: 4 }}>
-                <TextField fullWidth label="Cuenta/Usuario Comprometido" placeholder="Ej: admin_db" />
-              </Grid>
-              
-              <Grid size={{ xs: 12 }}>
-                <TextField
-                  fullWidth
-                  multiline
-                  rows={2}
-                  label="Indicadores de Compromiso Adicionales (IoC)"
-                  placeholder="Hashes de malware, dominios maliciosos, URLs de phishing..."
-                />
-              </Grid>
-
-              {/* --- SECCIÓN 3: IMPACTO Y MITIGACIÓN --- */}
-              <Grid size={{ xs: 12 }}>
-                <Typography variant="subtitle1" color="primary" sx={{ fontWeight: 'bold', mt: 2 }}>
-                  3. Impacto y Respuesta
-                </Typography>
-                <Divider sx={{ mb: 2 }} />
-              </Grid>
-
-              <Grid size={{ xs: 12, md: 6 }}>
-                <TextField fullWidth multiline rows={3} label="Descripción del impacto y sistemas afectados" required />
-              </Grid>
-              <Grid size={{ xs: 12, md: 6 }}>
-                <TextField fullWidth multiline rows={3} label="Medidas de mitigación aplicadas" required />
-              </Grid>
-
-              {/* --- SECCIÓN 4: METADATA DEL SISTEMA (Trazabilidad del Reportador) --- */}
-              <Grid size={{ xs: 12 }}>
-                <Alert severity="info" icon={<FingerprintIcon />} sx={{ mt: 2 }}>
-                  <strong>Registro de Auditoría de Sesión (Automático):</strong> Este reporte quedará sellado bajo el usuario <strong>Admin_Sistema (ID: USR-001)</strong>. 
-                  <br />IP de conexión actual: <strong>190.164.2.15</strong> | Geoubicación: <strong>Santiago, CL</strong> | Timestamp: <strong>{new Date().toLocaleString('es-CL')}</strong>.
-                </Alert>
-              </Grid>
-
-              {/* Botón de envío */}
-              <Grid size={{ xs: 12 }} sx={{ textAlign: 'right', mt: 2 }}>
-                <Button type="submit" variant="contained" color="primary" size="large" startIcon={<SendIcon />}>
-                  Firmar y Registrar Incidente
-                </Button>
-              </Grid>
-
-            </Grid>
-          </form>
-        )}
-
+        <TableContainer component={Paper} elevation={0} sx={{ border: '1px solid rgba(0,0,0,0.1)', borderRadius: 0, flexGrow: 1 }}>
+          <Table stickyHeader>
+            <TableHead>
+              <TableRow>
+                <TableCell width="15%"><strong>ID / Fecha</strong></TableCell>
+                <TableCell width="30%"><strong>Tipo de Incidente</strong></TableCell>
+                <TableCell width="15%"><strong>Nivel de Impacto</strong></TableCell>
+                <TableCell width="20%"><strong>Estado Actual</strong></TableCell>
+                <TableCell width="20%" align="center"><strong>Acciones</strong></TableCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {incidentes.map((inc) => (
+                <TableRow key={inc.id} hover>
+                  <TableCell>
+                    <Typography variant="body2" sx={{ fontWeight: 'bold' }}>{inc.id}</Typography>
+                    <Typography variant="caption" color="text.secondary">{inc.fechaDeteccion}</Typography>
+                  </TableCell>
+                  <TableCell>
+                    <Typography variant="body2" sx={{ fontWeight: 'bold' }}>{inc.tipo}</Typography>
+                    <Typography variant="caption" sx={{ display: 'block', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 300 }}>{inc.descripcion}</Typography>
+                  </TableCell>
+                  <TableCell>
+                    <Chip label={inc.nivel} color={getNivelColor(inc.nivel) as any} size="small" sx={{ borderRadius: 0, fontWeight: 'bold' }} />
+                  </TableCell>
+                  <TableCell>
+                    <Chip label={inc.estado} variant={inc.estado === 'Cerrado' ? 'outlined' : 'filled'} size="small" sx={{ borderRadius: 0 }} />
+                  </TableCell>
+                  <TableCell align="center">
+                    <Tooltip title="Actualizar Estado">
+                      <IconButton color="secondary" onClick={() => { setIncidenteEdit({ ...inc }); setModalAbierto(true); }} sx={{ borderRadius: 1 }}>
+                        <EditIcon />
+                      </IconButton>
+                    </Tooltip>
+                    <Tooltip title="Ver Trazabilidad Forense">
+                      <IconButton color="primary" onClick={() => { setIncidenteSel(inc); setDrawerAbierto(true); }} sx={{ borderRadius: 1 }}>
+                        <ManageSearchIcon />
+                      </IconButton>
+                    </Tooltip>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </TableContainer>
       </Paper>
+
+      {/* Modal de Edición */}
+      <Dialog open={modalAbierto} onClose={() => setModalAbierto(false)} maxWidth="sm" fullWidth sx={{ '& .MuiDialog-paper': { borderRadius: 0 } }}>
+        <DialogTitle sx={{ bgcolor: '#101F33', color: 'white' }}>Actualizar Estado del Incidente</DialogTitle>
+        <DialogContent sx={{ mt: 3, display: 'flex', flexDirection: 'column', gap: 3 }}>
+          {incidenteEdit && (
+            <>
+              <TextField select label="Estado" fullWidth value={incidenteEdit.estado} onChange={(e) => setIncidenteEdit({ ...incidenteEdit, estado: e.target.value as any })} slotProps={{ input: { sx: { borderRadius: 0 } } }}>
+                {['Registrado', 'En Mitigación', 'Reportado ANCI', 'Cerrado'].map(est => (
+                  <MenuItem key={est} value={est}>{est}</MenuItem>
+                ))}
+              </TextField>
+              <TextField label="Notas de Mitigación" fullWidth multiline rows={3} placeholder="Describa las acciones tomadas..." slotProps={{ input: { sx: { borderRadius: 0 } } }} />
+            </>
+          )}
+        </DialogContent>
+        <DialogActions sx={{ p: 3, bgcolor: '#f9f9f9' }}>
+          <Button onClick={() => setModalAbierto(false)} color="inherit" sx={{ borderRadius: 0 }}>Cancelar</Button>
+          <Button onClick={guardarEdicion} variant="contained" color="primary" startIcon={<SendIcon />} sx={{ borderRadius: 0 }}>Guardar y Registrar</Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* Drawer de Trazabilidad */}
+      <Drawer anchor="right" open={drawerAbierto} onClose={() => setDrawerAbierto(false)}>
+        <Box sx={{ width: 450, p: 4, bgcolor: '#101F33', color: 'white', height: '100%' }}>
+          {incidenteSel && (
+            <>
+              <Typography variant="h6" color="primary.light" sx={{ mb: 3, display: 'flex', alignItems: 'center', gap: 1 }}><HistoryIcon /> Trazabilidad Forense</Typography>
+              <Chip label={incidenteSel.id} color="error" sx={{ mb: 2, borderRadius: 0 }} />
+              <Typography variant="body2" sx={{ mb: 3 }}><strong>Tipo:</strong> {incidenteSel.tipo}</Typography>
+              <Divider sx={{ mb: 3, borderColor: 'rgba(255,255,255,0.2)' }} />
+              <List sx={{ p: 0 }}>
+                {[...incidenteSel.logs].reverse().map((log, idx) => (
+                  <ListItem key={idx} sx={{ borderBottom: '1px solid rgba(255,255,255,0.05)', px: 0, pb: 2 }}>
+                    <ListItemText primary={<Typography variant="body2" sx={{ fontWeight: 'bold' }}>{log.accion}</Typography>} secondary={<Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.6)' }}>{log.fecha} — {log.usuario}</Typography>} />
+                  </ListItem>
+                ))}
+              </List>
+            </>
+          )}
+        </Box>
+      </Drawer>
     </Box>
   );
 }

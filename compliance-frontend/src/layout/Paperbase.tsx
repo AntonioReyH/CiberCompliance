@@ -3,23 +3,13 @@ import { createTheme, ThemeProvider } from '@mui/material/styles';
 import useMediaQuery from '@mui/material/useMediaQuery';
 import CssBaseline from '@mui/material/CssBaseline';
 import Box from '@mui/material/Box';
-import Typography from '@mui/material/Typography';
-import Link from '@mui/material/Link';
+
 import Navigator from './Navigator';
-import { Outlet } from 'react-router-dom';
 import Header from './Header';
 
-function Copyright() {
-  return (
-    <Typography variant="body2" align="center" sx={{ color: 'text.secondary' }}>
-      {'Copyright © '}
-      <Link color="inherit" href="https://mui.com/">
-        Your Website
-      </Link>{' '}
-      {new Date().getFullYear()}.
-    </Typography>
-  );
-}
+import { Outlet } from 'react-router-dom';
+
+const drawerWidth = 256;
 
 let theme = createTheme({
   palette: {
@@ -29,6 +19,7 @@ let theme = createTheme({
       dark: '#006db3',
     },
   },
+
   typography: {
     h5: {
       fontWeight: 500,
@@ -36,16 +27,11 @@ let theme = createTheme({
       letterSpacing: 0.5,
     },
   },
+
   shape: {
-    borderRadius: 8,
+    borderRadius: 0,
   },
-  components: {
-    MuiTab: {
-      defaultProps: {
-        disableRipple: true,
-      },
-    },
-  },
+
   mixins: {
     toolbar: {
       minHeight: 48,
@@ -55,40 +41,49 @@ let theme = createTheme({
 
 theme = {
   ...theme,
+
   components: {
     MuiDrawer: {
       styleOverrides: {
         paper: {
           backgroundColor: '#081627',
+          width: drawerWidth,
+          boxSizing: 'border-box',
         },
       },
     },
+
     MuiButton: {
       styleOverrides: {
         root: {
           textTransform: 'none',
         },
+
         contained: {
           boxShadow: 'none',
+
           '&:active': {
             boxShadow: 'none',
           },
         },
       },
     },
+
     MuiTabs: {
       styleOverrides: {
         root: {
           marginLeft: theme.spacing(1),
         },
+
         indicator: {
           height: 3,
-          borderTopLeftRadius: 3,
-          borderTopRightRadius: 3,
+          borderTopLeftRadius: 0,
+          borderTopRightRadius: 0,
           backgroundColor: theme.palette.common.white,
         },
       },
     },
+
     MuiTab: {
       styleOverrides: {
         root: {
@@ -96,6 +91,7 @@ theme = {
           margin: '0 16px',
           minWidth: 0,
           padding: 0,
+
           [theme.breakpoints.up('md')]: {
             padding: 0,
             minWidth: 0,
@@ -103,6 +99,7 @@ theme = {
         },
       },
     },
+
     MuiIconButton: {
       styleOverrides: {
         root: {
@@ -110,13 +107,15 @@ theme = {
         },
       },
     },
+
     MuiTooltip: {
       styleOverrides: {
         tooltip: {
-          borderRadius: 4,
+          borderRadius: 0,
         },
       },
     },
+
     MuiDivider: {
       styleOverrides: {
         root: {
@@ -124,6 +123,7 @@ theme = {
         },
       },
     },
+
     MuiListItemButton: {
       styleOverrides: {
         root: {
@@ -133,6 +133,7 @@ theme = {
         },
       },
     },
+
     MuiListItemText: {
       styleOverrides: {
         primary: {
@@ -141,70 +142,129 @@ theme = {
         },
       },
     },
+
     MuiListItemIcon: {
       styleOverrides: {
         root: {
           color: 'inherit',
           minWidth: 'auto',
           marginRight: theme.spacing(2),
+
           '& svg': {
             fontSize: 20,
           },
         },
       },
     },
+
     MuiAvatar: {
       styleOverrides: {
         root: {
           width: 32,
           height: 32,
+          borderRadius: 0,
         },
       },
     },
   },
 };
 
-const drawerWidth = 256;
-
 export default function Paperbase() {
   const [mobileOpen, setMobileOpen] = React.useState(false);
+
   const isSmUp = useMediaQuery(theme.breakpoints.up('sm'));
 
   const handleDrawerToggle = () => {
-    setMobileOpen(!mobileOpen);
+    setMobileOpen((prev) => !prev);
   };
 
   return (
-    <ThemeProvider theme={theme}>
-      <Box sx={{ display: 'flex', minHeight: '100vh', width: '100%' }}>
-        <CssBaseline />
-        <Box
-          component="nav"
-          sx={{ width: { sm: drawerWidth }, flexShrink: { sm: 0 } }}
-        >
-          {isSmUp ? null : (
-            <Navigator
-              slotProps={{ paper: { style: { width: drawerWidth } } }}
-              variant="temporary"
-              open={mobileOpen}
-              onClose={handleDrawerToggle}
-            />
-          )}
+  <ThemeProvider theme={theme}>
+    <CssBaseline />
+
+    <Box
+      sx={{
+        display: 'flex',
+        width: '100%',
+        height: '100vh',
+        overflow: 'hidden',
+      }}
+    >
+      {/* SIDEBAR */}
+      <Box
+        component="nav"
+        sx={{
+          width: { sm: drawerWidth },
+          flexShrink: 0,
+          height: '100vh',
+        }}
+      >
+        {!isSmUp && (
           <Navigator
-            slotProps={{ paper: { style: { width: drawerWidth } } }}
-            sx={{ display: { sm: 'block', xs: 'none' } }}
+            variant="temporary"
+            open={mobileOpen}
+            onClose={handleDrawerToggle}
+            sx={{
+              '& .MuiDrawer-paper': {
+                width: drawerWidth,
+                boxSizing: 'border-box',
+              },
+            }}
           />
-        </Box>
-        <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', width: '100%' }}>
-          <Header onDrawerToggle={handleDrawerToggle} />
-          <Box component="main" sx={{ flex: 1, p: 3, bgcolor: '#eaeff1', width: '100%', overflow: 'hidden' }}>
-            <Outlet />
-          </Box>
-          <Box component="footer" sx={{ p: 2, bgcolor: '#eaeff1' }}>
-            <Copyright />
-          </Box>
+        )}
+
+        <Navigator
+          variant="permanent"
+          sx={{
+            display: {
+              xs: 'none',
+              sm: 'block',
+            },
+
+            '& .MuiDrawer-paper': {
+              width: drawerWidth,
+              boxSizing: 'border-box',
+            },
+          }}
+        />
+      </Box>
+
+      {/* ÁREA PRINCIPAL */}
+      <Box
+        sx={{
+          flex: 1,
+          minWidth: 0,
+          height: '100vh',
+
+          display: 'flex',
+          flexDirection: 'column',
+
+          overflow: 'hidden',
+        }}
+      >
+        {/* HEADER */}
+        <Header onDrawerToggle={handleDrawerToggle} />
+
+        {/* CONTENIDO */}
+        <Box
+          component="main"
+          sx={{
+            flex: 1,
+            minWidth: 0,
+            minHeight: 0,
+
+            width: '100%',
+
+            overflowX: 'hidden',
+            overflowY: 'auto',
+
+            bgcolor: '#fbfbfb',
+          }}
+        >
+          <Outlet />
         </Box>
       </Box>
-    </ThemeProvider>
-  );
+    </Box>
+  </ThemeProvider>
+);
 }
