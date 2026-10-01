@@ -1,13 +1,9 @@
-import * as React from 'react';
-
 import Box from '@mui/material/Box';
 import AppBar from '@mui/material/AppBar';
 import Avatar from '@mui/material/Avatar';
 import Button from '@mui/material/Button';
 import Grid from '@mui/material/Grid';
 import IconButton from '@mui/material/IconButton';
-import Tab from '@mui/material/Tab';
-import Tabs from '@mui/material/Tabs';
 import Toolbar from '@mui/material/Toolbar';
 import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
@@ -29,270 +25,85 @@ export default function Header({ onDrawerToggle }: HeaderProps) {
   const location = useLocation();
 
   // =========================================================
-  // TÍTULO PRINCIPAL
+  // TÍTULOS ACTUALIZADOS A LAS NUEVAS RUTAS
   // =========================================================
-
   const getHeaderTitle = () => {
     switch (location.pathname) {
       case '/dashboard':
         return 'Dashboard Principal';
-
-      case '/leyes':
-        return 'Leyes y Decretos';
-
-      case '/controles':
-        return 'Matriz de Controles (DOC)';
-
-      case '/evaluacion':
-        return 'Autoevaluación de Cumplimiento';
-
+      case '/fuentes':
+        return 'Documentación o Fuentes';
+      case '/seguimiento':
+        return 'Evaluación y Seguimiento de Normas';
       case '/incidentes':
         return 'Gestión de Incidentes ANCI';
-
       case '/arco':
         return 'Solicitudes Derechos ARCO';
-
       case '/usuarios':
         return 'Administración de Usuarios';
-
       case '/auditorias':
         return 'Registro de Auditorías';
-
       default:
         return 'CiberCompliance';
     }
   };
 
   // =========================================================
-  // TABS
+  // BOTONES CONTEXTUALES (Exportación de PDF)
   // =========================================================
-
-  const renderTabs = () => {
-    switch (location.pathname) {
-      case '/incidentes':
-        return (
-          <Tabs value={0} textColor="inherit">
-            <Tab label="Monitor de Eventos" />
-            <Tab label="Historial de Reportes" />
-            <Tab label="En Mitigación" />
-            <Tab label="Cerrados" />
-          </Tabs>
-        );
-
-      case '/leyes':
-        return (
-          <Tabs value={0} textColor="inherit">
-            <Tab label="Leyes Marco" />
-            <Tab label="Decretos Supremos" />
-            <Tab label="Resoluciones Exentas" />
-          </Tabs>
-        );
-
-      case '/evaluacion':
-        return (
-          <Tabs value={0} textColor="inherit">
-            <Tab label="Pendientes" />
-            <Tab label="Completadas" />
-            <Tab label="Histórico Anual" />
-          </Tabs>
-        );
-
-      case '/arco':
-        return (
-          <Tabs value={0} textColor="inherit">
-            <Tab label="Nuevas Solicitudes" />
-            <Tab label="En Plazo Legal" />
-            <Tab label="Vencidas" />
-          </Tabs>
-        );
-
-      default:
-        return null;
-    }
-  };
-
-  // =========================================================
-  // BOTONES DE ACCIÓN
-  // =========================================================
-
   const renderActionButtons = () => {
-    if (location.pathname === '/incidentes') {
+    if (location.pathname === '/seguimiento') {
       return (
         <Button
-          sx={{
-            borderColor: lightColor,
-          }}
+          sx={{ borderColor: lightColor }}
           variant="outlined"
           color="inherit"
           size="small"
         >
-          Generar Reporte a ANCI
+          Exportar PDF de Cumplimiento
         </Button>
       );
     }
-
-    if (location.pathname === '/evaluacion') {
-      return (
-        <Button
-          sx={{
-            borderColor: lightColor,
-          }}
-          variant="outlined"
-          color="inherit"
-          size="small"
-        >
-          Exportar PDF CMF
-        </Button>
-      );
-    }
-
     return null;
   };
-
-  const tabs = renderTabs();
 
   return (
     <Box
       sx={{
-        width: '100%',
-        maxWidth: '100%',
-        minWidth: 0,
-
-        m: 0,
-        p: 0,
-
-        flexShrink: 0,
-        backgroundColor: 'red',
+        width: '100%', maxWidth: '100%', minWidth: 0, m: 0, p: 0, flexShrink: 0
       }}
     >
       {/* =====================================================
-          PRIMERA BARRA
+          PRIMERA BARRA (Logo y Usuario)
       ====================================================== */}
-
       <AppBar
-        color="primary"
-        position="static"
-        elevation={0}
-        sx={{
-          width: '100%',
-          maxWidth: '100%',
-          minWidth: 0,
-
-          m: 0,
-          p: 0,
-
-          flexShrink: 0,
-
-          boxSizing: 'border-box',
-        }}
+        color="primary" position="static" elevation={0}
+        sx={{ width: '100%', maxWidth: '100%', minWidth: 0, m: 0, p: 0, flexShrink: 0, boxSizing: 'border-box' }}
       >
-        <Toolbar
-          sx={{
-            width: '100%',
-            maxWidth: '100%',
-            minWidth: 0,
-
-            boxSizing: 'border-box',
-
-            px: {
-              xs: 1,
-              sm: 2,
-            },
-          }}
-        >
-          <Grid
-            container
-            spacing={1}
-            sx={{
-              width: '100%',
-              minWidth: 0,
-              alignItems: 'center',
-            }}
-          >
-            {/* MENÚ MOBILE */}
-            <Grid
-              sx={{
-                display: {
-                  xs: 'block',
-                  sm: 'none',
-                },
-              }}
-            >
-              <IconButton
-                color="inherit"
-                aria-label="open drawer"
-                onClick={onDrawerToggle}
-                edge="start"
-              >
+        <Toolbar sx={{ width: '100%', maxWidth: '100%', minWidth: 0, boxSizing: 'border-box', px: { xs: 1, sm: 2 } }}>
+          <Grid container spacing={1} sx={{ width: '100%', minWidth: 0, alignItems: 'center' }}>
+            <Grid sx={{ display: { xs: 'block', sm: 'none' } }}>
+              <IconButton color="inherit" aria-label="open drawer" onClick={onDrawerToggle} edge="start">
                 <MenuIcon />
               </IconButton>
             </Grid>
-
-            {/* LOGO */}
             <Grid>
-              <Typography
-                variant="body1"
-                sx={{
-                  color: 'white',
-                  fontWeight: 'bold',
-                  mr: 2,
-
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 1,
-
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                <SecurityIcon fontSize="small" />
-
-                CiberCompliance
+              <Typography variant="body1" sx={{ color: 'white', fontWeight: 'bold', mr: 2, display: 'flex', alignItems: 'center', gap: 1, whiteSpace: 'nowrap' }}>
+                <SecurityIcon fontSize="small" /> CiberCompliance
               </Typography>
             </Grid>
-
-            {/* NOTIFICACIONES */}
             <Grid>
               <Tooltip title="Alertas del Sistema">
-                <IconButton color="inherit">
-                  <NotificationsIcon />
-                </IconButton>
+                <IconButton color="inherit"><NotificationsIcon /></IconButton>
               </Tooltip>
             </Grid>
-
-            {/* ESPACIO FLEXIBLE */}
-            <Grid
-              size="grow"
-              sx={{
-                minWidth: 0,
-              }}
-            />
-
-            {/* USUARIO */}
+            <Grid size="grow" sx={{ minWidth: 0 }} />
             <Grid>
-              <Typography
-                variant="body2"
-                sx={{
-                  color: lightColor,
-                  mr: 2,
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                Admin_Sistema
-              </Typography>
+              <Typography variant="body2" sx={{ color: lightColor, mr: 2, whiteSpace: 'nowrap' }}>Admin_Sistema</Typography>
             </Grid>
-
-            {/* AVATAR */}
             <Grid>
-              <IconButton
-                color="inherit"
-                sx={{
-                  p: 0.5,
-                }}
-              >
-                <Avatar
-                  src="/static/images/avatar/1.jpg"
-                  alt="Usuario"
-                />
+              <IconButton color="inherit" sx={{ p: 0.5 }}>
+                <Avatar src="/static/images/avatar/1.jpg" alt="Usuario" />
               </IconButton>
             </Grid>
           </Grid>
@@ -300,114 +111,28 @@ export default function Header({ onDrawerToggle }: HeaderProps) {
       </AppBar>
 
       {/* =====================================================
-          SEGUNDA BARRA
+          SEGUNDA BARRA (Título Dinámico y Acciones)
       ====================================================== */}
-
       <AppBar
-        component="div"
-        color="primary"
-        position="static"
-        elevation={0}
-        sx={{
-          width: '100%',
-          maxWidth: '100%',
-          minWidth: 0,
-
-          m: 0,
-          p: 0,
-
-          boxSizing: 'border-box',
-
-          zIndex: 0,
-        }}
+        component="div" color="primary" position="static" elevation={0}
+        sx={{ width: '100%', maxWidth: '100%', minWidth: 0, m: 0, p: 0, boxSizing: 'border-box', zIndex: 0 }}
       >
-        <Toolbar
-          sx={{
-            width: '100%',
-            maxWidth: '100%',
-            minWidth: 0,
-
-            boxSizing: 'border-box',
-
-            px: {
-              xs: 2,
-              sm: 3,
-            },
-          }}
-        >
-          <Grid
-            container
-            spacing={1}
-            sx={{
-              width: '100%',
-              minWidth: 0,
-              alignItems: 'center',
-            }}
-          >
-            {/* TÍTULO */}
-            <Grid
-              size="grow"
-              sx={{
-                minWidth: 0,
-              }}
-            >
-              <Typography
-                variant="h5"
-                component="h1"
-                sx={{
-                  color: 'inherit',
-
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  whiteSpace: 'nowrap',
-                }}
-              >
+        <Toolbar sx={{ width: '100%', maxWidth: '100%', minWidth: 0, boxSizing: 'border-box', px: { xs: 2, sm: 3 } }}>
+          <Grid container spacing={1} sx={{ width: '100%', minWidth: 0, alignItems: 'center' }}>
+            <Grid size="grow" sx={{ minWidth: 0 }}>
+              <Typography variant="h5" component="h1" sx={{ color: 'inherit', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 {getHeaderTitle()}
               </Typography>
             </Grid>
-
-            {/* BOTÓN */}
-            <Grid>
-              {renderActionButtons()}
-            </Grid>
-
-            {/* AYUDA */}
+            <Grid>{renderActionButtons()}</Grid>
             <Grid>
               <Tooltip title="Ayuda sobre este módulo">
-                <IconButton color="inherit">
-                  <HelpIcon />
-                </IconButton>
+                <IconButton color="inherit"><HelpIcon /></IconButton>
               </Tooltip>
             </Grid>
           </Grid>
         </Toolbar>
       </AppBar>
-
-      {/* =====================================================
-          TERCERA BARRA - TABS
-      ====================================================== */}
-
-      {tabs && (
-        <AppBar
-          component="div"
-          position="static"
-          elevation={0}
-          sx={{
-            width: '100%',
-            maxWidth: '100%',
-            minWidth: 0,
-
-            m: 0,
-            p: 0,
-
-            boxSizing: 'border-box',
-
-            zIndex: 0,
-          }}
-        >
-          {tabs}
-        </AppBar>
-      )}
     </Box>
   );
 }
