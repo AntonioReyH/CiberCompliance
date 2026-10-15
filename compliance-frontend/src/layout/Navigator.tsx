@@ -4,7 +4,6 @@ import HomeIcon from '@mui/icons-material/Home';
 import GavelIcon from '@mui/icons-material/Gavel';
 import FactCheckIcon from '@mui/icons-material/FactCheck';
 import BugReportIcon from '@mui/icons-material/BugReport';
-import PrivacyTipIcon from '@mui/icons-material/PrivacyTip';
 import PeopleIcon from '@mui/icons-material/People';
 import AssessmentIcon from '@mui/icons-material/Assessment';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -17,7 +16,6 @@ const categories = [
   {
     id: 'Compliance y Normativas',
     children: [
-      // FUSIÓN Y REORDENAMIENTO DE MÓDULOS
       { id: 'Documentación o Fuentes', icon: <GavelIcon />, path: '/fuentes' },
       { id: 'Evaluación y Seguimiento', icon: <FactCheckIcon />, path: '/seguimiento' },
     ],
@@ -25,8 +23,8 @@ const categories = [
   {
     id: 'Operaciones (CSIRT)',
     children: [
+      // SE ELIMINÓ DERECHOS ARCO
       { id: 'Gestión de Incidentes', icon: <BugReportIcon />, path: '/incidentes' },
-      { id: 'Derechos ARCO', icon: <PrivacyTipIcon />, path: '/arco' },
     ],
   },
   {
