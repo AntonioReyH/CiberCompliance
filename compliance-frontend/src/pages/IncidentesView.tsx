@@ -3,11 +3,12 @@ import {
   Box, Paper, Typography, Table, TableBody, TableCell, TableContainer, 
   TableHead, TableRow, Chip, IconButton, Tooltip, TextField, Alert,
   InputAdornment, Button, Dialog, DialogTitle, DialogContent, 
-  DialogActions, MenuItem, Divider, Drawer, List, ListItem, ListItemText
+  DialogActions, MenuItem, Divider, Drawer, List, ListItem, ListItemText, Tabs, Tab
 } from '@mui/material';
 import BugReportIcon from '@mui/icons-material/BugReport';
 import SearchIcon from '@mui/icons-material/Search';
 import EditIcon from '@mui/icons-material/Edit';
+import DeleteIcon from '@mui/icons-material/Delete';
 import SendTimeExtensionIcon from '@mui/icons-material/SendTimeExtension';
 import LockPersonIcon from '@mui/icons-material/LockPerson';
 import FilterListIcon from '@mui/icons-material/FilterList';
@@ -29,35 +30,36 @@ const obtenerFechaFormateada = () => {
 interface LogItem { fecha: string; usuario: string; accion: string; notaContexto?: string; }
 interface PasoMitigacion { id: string; descripcion: string; completada: boolean; }
 
+// Modelo de Reporte ANCI para lista
+interface ReporteANCI {
+  id: string; version: number; fechaGeneracion: string; estado: 'Borrador' | 'Enviado' | 'Anulado'; archivo: string;
+}
+
 interface Incidente {
-  id: string; tipo: string; descripcion: string;
-  nivel: 'Crítico' | 'Alto' | 'Medio' | 'Bajo';
+  id: string; tipo: string; descripcion: string; nivel: 'Crítico' | 'Alto' | 'Medio' | 'Bajo';
   estado: 'Registrado' | 'En Mitigación' | 'Reportado ANCI' | 'Cerrado';
   fechaDeteccion: string; 
   estadoReporteANCI: 'No Generado' | 'Borrador Generado' | 'Enviado' | 'Anulado';
+  reportesGenerados: ReporteANCI[]; 
   pasosMitigacion: PasoMitigacion[]; 
-  logs: LogItem[];
+  logs: LogItem[]; activa: boolean;
 }
 
 const MOCK_INCIDENTES: Incidente[] = [
   {
-    id: 'INC-2026-001', tipo: 'Intento de Intrusión', descripcion: 'Múltiples intentos de acceso fallidos mediante fuerza bruta.',
-    nivel: 'Alto', estado: 'En Mitigación', fechaDeteccion: '2026-10-01 14:30', 
-    estadoReporteANCI: 'No Generado',
-    pasosMitigacion: [
-      { id: 'P1', descripcion: 'Bloquear IP atacante en el Firewall', completada: true },
-      { id: 'P2', descripcion: 'Forzar rotación de contraseñas de cuentas afectadas', completada: false }
-    ],
-    logs: [{ fecha: '2026-10-01 14:30', usuario: 'SIEM_Automatizado', accion: "Detección automática de anomalía en 'INC-2026-001'.", notaContexto: 'Alerta disparada por múltiples fallos de login en 5 minutos.' }]
+    id: 'INC-2026-001', tipo: 'Intento de Intrusión', descripcion: 'Intentos de acceso fallidos.',
+    nivel: 'Alto', estado: 'En Mitigación', fechaDeteccion: '2026-10-01 14:30', estadoReporteANCI: 'No Generado', reportesGenerados: [],
+    pasosMitigacion: [{ id: 'P1', descripcion: 'Bloquear IP en Firewall', completada: true }],
+    logs: [{ fecha: '2026-10-01 14:30', usuario: 'SIEM', accion: "Detección automática." }], activa: true
   },
   {
-    id: 'INC-2026-002', tipo: 'Phishing', descripcion: 'Campaña suplantando a la gerencia enviada al departamento de finanzas.',
-    nivel: 'Medio', estado: 'Reportado ANCI', fechaDeteccion: '2026-09-28 09:15', 
-    estadoReporteANCI: 'Enviado',
-    pasosMitigacion: [
-      { id: 'P3', descripcion: 'Eliminar correos maliciosos de los buzones', completada: true }
+    id: 'INC-2026-002', tipo: 'Phishing', descripcion: 'Campaña suplantando gerencia.',
+    nivel: 'Medio', estado: 'Reportado ANCI', fechaDeteccion: '2026-09-28 09:15', estadoReporteANCI: 'Enviado',
+    reportesGenerados: [
+      { id: 'REP-001', version: 1, fechaGeneracion: '2026-09-28 10:00', estado: 'Enviado', archivo: 'Reporte_ANCI_INC-2026-002_v1.pdf' }
     ],
-    logs: [{ fecha: '2026-09-28 09:15', usuario: 'Usuario_Reporta', accion: 'Incidente declarado manualmente.', notaContexto: 'Reporte de empleado por correo sospechoso.' }]
+    pasosMitigacion: [{ id: 'P3', descripcion: 'Eliminar correos maliciosos', completada: true }],
+    logs: [{ fecha: '2026-09-28 09:15', usuario: 'Usuario_Reporta', accion: 'Incidente declarado.' }], activa: true
   }
 ];
 
@@ -70,37 +72,31 @@ export default function IncidentesView() {
   const [modalIncidenteAbierto, setModalIncidenteAbierto] = useState(false);
   const [modoIncidente, setModoIncidente] = useState<'Crear' | 'Editar'>('Crear');
   const [formIncidente, setFormIncidente] = useState<Partial<Incidente>>({});
-  const [incidenteOriginal, setIncidenteOriginal] = useState<Partial<Incidente>>({});
   const [nuevoPasoTexto, setNuevoPasoTexto] = useState('');
 
-  // ESTADOS MODAL LOG (CONTEXTO Y VERIFICACIÓN)
   const [modalLogAbierto, setModalLogAbierto] = useState(false);
   const [notaContexto, setNotaContexto] = useState('');
   const [requiereVerificacionModal, setRequiereVerificacionModal] = useState(false);
   const [asignadoAModal, setAsignadoAModal] = useState('');
   const [accionPendienteLog, setAccionPendienteLog] = useState<'GuardarIncidente' | 'AnularReporte' | 'GuardarBorradorANCI' | 'EnviarOficialmenteANCI'>('GuardarIncidente');
 
-  // ESTADOS DRAWER TRAZABILIDAD
   const [drawerAbierto, setDrawerAbierto] = useState(false);
   const [incidenteSel, setIncidenteSel] = useState<Incidente | null>(null);
 
-  // MODAL ANCI
+  // MODAL ANCI MEJORADO
   const [modalANCIAbierto, setModalANCIAbierto] = useState(false);
+  const [tabANCI, setTabANCI] = useState(0);
   const [incidenteANCI, setIncidenteANCI] = useState<Incidente | null>(null);
   const [formANCI, setFormANCI] = useState({ responsable: '', ioc: '', vulnerabilidad: '', impacto: '', medidas: '' });
 
   const abrirCreacionIncidente = () => {
     setModoIncidente('Crear');
-    const nuevo = {
-      id: `INC-${new Date().getFullYear()}-${Math.floor(Math.random() * 1000).toString().padStart(3, '0')}`,
-      tipo: '', descripcion: '', nivel: 'Medio', estado: 'Registrado',
-      fechaDeteccion: obtenerFechaFormateada(), estadoReporteANCI: 'No Generado', pasosMitigacion: [], logs: []
-    } as Incidente;
-    setFormIncidente(nuevo); setIncidenteOriginal(nuevo); setNuevoPasoTexto(''); setModalIncidenteAbierto(true);
+    const nuevo = { id: `INC-${new Date().getFullYear()}-${Math.floor(Math.random() * 1000).toString().padStart(3, '0')}`, tipo: '', descripcion: '', nivel: 'Medio', estado: 'Registrado', fechaDeteccion: obtenerFechaFormateada(), estadoReporteANCI: 'No Generado', reportesGenerados: [], pasosMitigacion: [], logs: [], activa: true } as Incidente;
+    setFormIncidente(nuevo); setNuevoPasoTexto(''); setModalIncidenteAbierto(true);
   };
 
   const abrirEdicionIncidente = (inc: Incidente) => {
-    setModoIncidente('Editar'); setFormIncidente(JSON.parse(JSON.stringify(inc))); setIncidenteOriginal(JSON.parse(JSON.stringify(inc))); setNuevoPasoTexto(''); setModalIncidenteAbierto(true);
+    setModoIncidente('Editar'); setFormIncidente(JSON.parse(JSON.stringify(inc))); setNuevoPasoTexto(''); setModalIncidenteAbierto(true);
   };
 
   const agregarPasoMitigacion = () => {
@@ -126,13 +122,11 @@ export default function IncidentesView() {
     calcularAutoEstado(pasosModificados);
   };
 
-  const preGuardarIncidente = () => {
-    setAccionPendienteLog('GuardarIncidente'); setNotaContexto(''); setRequiereVerificacionModal(false); setAsignadoAModal(''); setModalLogAbierto(true);
-  };
+  const preGuardarIncidente = () => { setAccionPendienteLog('GuardarIncidente'); setNotaContexto(''); setRequiereVerificacionModal(false); setAsignadoAModal(''); setModalLogAbierto(true); };
 
-  // --- LÓGICA DE REPORTES ANCI (PRE-GUARDADO CON LOG) ---
-  const abrirAsistenteANCI = (inc: Incidente) => {
-    setIncidenteANCI(inc);
+  // --- LÓGICA DE REPORTES ANCI (HISTORIAL) ---
+  const abrirGestorANCI = (inc: Incidente) => {
+    setIncidenteANCI(inc); setTabANCI(inc.reportesGenerados.length > 0 ? 1 : 0);
     setFormANCI({ responsable: 'Admin_Sistema', ioc: '', vulnerabilidad: '', impacto: '', medidas: '' });
     setModalANCIAbierto(true);
   };
@@ -152,73 +146,54 @@ export default function IncidentesView() {
     setIncidenteANCI(inc); setAccionPendienteLog('AnularReporte'); setNotaContexto(''); setRequiereVerificacionModal(false); setAsignadoAModal(''); setModalLogAbierto(true);
   };
 
-  // --- LÓGICA DE GUARDADO FINAL DEL LOG ---
   const confirmarGuardadoLog = () => {
     const fechaAct = obtenerFechaFormateada();
 
     if (accionPendienteLog === 'GuardarIncidente') {
-      let accionDetallada = '';
-      if (modoIncidente === 'Crear') {
-        const pasosNombres = formIncidente.pasosMitigacion?.map(p => `'${p.descripcion}'`).join(', ');
-        accionDetallada = `Creación de incidente '${formIncidente.id}' con pasos: ${pasosNombres || 'Ninguno'}.`;
-      } else {
-        let cambios = [];
-        if (formIncidente.estado !== incidenteOriginal.estado) cambios.push(`Estado cambió a [${formIncidente.estado}]`);
-        formIncidente.pasosMitigacion?.forEach(pn => {
-          const pAnt = incidenteOriginal.pasosMitigacion?.find(p => p.id === pn.id);
-          if (!pAnt) cambios.push(`Se añadió el paso '${pn.descripcion}'`);
-          else if (pAnt.completada !== pn.completada) cambios.push(`Se marcó el paso '${pn.descripcion}' como ${pn.completada ? 'completado' : 'pendiente'}`);
-        });
-        accionDetallada = cambios.length > 0 ? cambios.join('. ') + '.' : `Edición general del incidente '${formIncidente.id}'.`;
-      }
-
-      if (requiereVerificacionModal) accionDetallada += ` Se asignó revisión a '${asignadoAModal || 'Indefinido'}'.`;
-
-      const logCompleto: LogItem = { fecha: fechaAct, usuario: 'Admin_Sistema', accion: accionDetallada, notaContexto: notaContexto || 'Sin nota de contexto proporcionada.' };
+      let accionDetallada = modoIncidente === 'Crear' ? `Creación de incidente '${formIncidente.id}'.` : `Edición general del incidente '${formIncidente.id}'.`;
+      if (requiereVerificacionModal) accionDetallada += ` Asignada revisión a '${asignadoAModal}'.`;
+      const logCompleto: LogItem = { fecha: fechaAct, usuario: 'Admin_Sistema', accion: accionDetallada, notaContexto: notaContexto || 'Sin nota' };
       if (modoIncidente === 'Crear') setIncidentes([{ ...formIncidente, logs: [logCompleto] } as Incidente, ...incidentes]);
       else setIncidentes(prev => prev.map(i => i.id === formIncidente.id ? { ...formIncidente, logs: [logCompleto, ...i.logs] } as Incidente : i));
       setModalIncidenteAbierto(false);
 
     } else if (accionPendienteLog === 'GuardarBorradorANCI' && incidenteANCI) {
-      const esCorreccion = incidenteANCI.estadoReporteANCI === 'Enviado';
-      let accionDetallada = esCorreccion ? `Se editó el reporte de '${incidenteANCI.id}' creando un nuevo borrador de corrección.` : `Se generó el borrador del reporte legal PDF para '${incidenteANCI.id}'.`;
-      if (requiereVerificacionModal) accionDetallada += ` Se asignó revisión a '${asignadoAModal || 'Indefinido'}'.`;
+      const v = incidenteANCI.reportesGenerados.length + 1;
+      const nuevoRep: ReporteANCI = { id: `REP-${Math.floor(Math.random()*1000)}`, version: v, fechaGeneracion: fechaAct, estado: 'Borrador', archivo: `Reporte_ANCI_${incidenteANCI.id}_v${v}.pdf` };
       
-      const logCompleto: LogItem = { fecha: fechaAct, usuario: 'Oficial_Ciberseguridad', accion: accionDetallada, notaContexto: notaContexto || 'Sin nota de contexto proporcionada.' };
-      setIncidentes(prev => prev.map(i => i.id === incidenteANCI.id ? { ...i, estadoReporteANCI: 'Borrador Generado', logs: [logCompleto, ...i.logs] } : i));
-      setModalANCIAbierto(false);
-      alert("Borrador guardado. Puede visualizar el PDF antes de realizar el envío oficial.");
+      const logCompleto: LogItem = { fecha: fechaAct, usuario: 'Oficial_Ciberseguridad', accion: `Se generó Borrador v${v} del reporte legal PDF.`, notaContexto: notaContexto };
+      setIncidentes(prev => prev.map(i => i.id === incidenteANCI.id ? { ...i, estadoReporteANCI: 'Borrador Generado', reportesGenerados: [nuevoRep, ...i.reportesGenerados], logs: [logCompleto, ...i.logs] } : i));
+      setModalANCIAbierto(false); alert("Borrador guardado. Puede visualizarlo en el Historial de Reportes.");
 
     } else if (accionPendienteLog === 'EnviarOficialmenteANCI' && incidenteANCI) {
-      let accionDetallada = `Envío oficial de reporte ANCI completado. El estado del incidente cambió a 'Reportado ANCI'.`;
-      if (requiereVerificacionModal) accionDetallada += ` Se asignó revisión a '${asignadoAModal || 'Indefinido'}'.`;
+      const reportesMod = [...incidenteANCI.reportesGenerados];
+      if (reportesMod.length > 0) reportesMod[0].estado = 'Enviado';
 
-      const logCompleto: LogItem = { fecha: fechaAct, usuario: 'Oficial_Ciberseguridad', accion: accionDetallada, notaContexto: notaContexto || 'Sin nota de contexto proporcionada.' };
-      setIncidentes(prev => prev.map(i => i.id === incidenteANCI.id ? { ...i, estado: 'Reportado ANCI', estadoReporteANCI: 'Enviado', logs: [logCompleto, ...i.logs] } : i));
+      const logCompleto: LogItem = { fecha: fechaAct, usuario: 'Oficial_Ciberseguridad', accion: `Envío oficial de reporte completado. Estado de incidente: 'Reportado ANCI'.`, notaContexto: notaContexto };
+      setIncidentes(prev => prev.map(i => i.id === incidenteANCI.id ? { ...i, estado: 'Reportado ANCI', estadoReporteANCI: 'Enviado', reportesGenerados: reportesMod, logs: [logCompleto, ...i.logs] } : i));
 
     } else if (accionPendienteLog === 'AnularReporte' && incidenteANCI) {
-      if (!notaContexto.trim()) { alert("La nota de contexto es estrictamente obligatoria para anular un reporte oficial."); return; }
-      let accionDetallada = `Anulación de reporte oficial enviado a la ANCI para '${incidenteANCI.id}'.`;
-      if (requiereVerificacionModal) accionDetallada += ` Se asignó revisión a '${asignadoAModal || 'Indefinido'}'.`;
+      if (!notaContexto.trim()) { alert("La nota de contexto es obligatoria para anular un reporte oficial."); return; }
+      
+      const reportesMod = [...incidenteANCI.reportesGenerados];
+      if (reportesMod.length > 0) reportesMod[0].estado = 'Anulado';
 
-      const logCompleto: LogItem = { fecha: fechaAct, usuario: 'Oficial_Ciberseguridad', accion: accionDetallada, notaContexto: notaContexto };
-      setIncidentes(prev => prev.map(i => i.id === incidenteANCI.id ? { ...i, estadoReporteANCI: 'Anulado', estado: 'En Mitigación', logs: [logCompleto, ...i.logs] } : i));
+      const logCompleto: LogItem = { fecha: fechaAct, usuario: 'Oficial_Ciberseguridad', accion: `Anulación de reporte oficial enviado a la ANCI.`, notaContexto: notaContexto };
+      setIncidentes(prev => prev.map(i => i.id === incidenteANCI.id ? { ...i, estadoReporteANCI: 'Anulado', estado: 'En Mitigación', reportesGenerados: reportesMod, logs: [logCompleto, ...i.logs] } : i));
     }
-    
     setModalLogAbierto(false);
   };
 
-  const getNivelColor = (nivel: string) => {
-    switch (nivel) { case 'Crítico': return 'error'; case 'Alto': return 'warning'; case 'Medio': return 'info'; case 'Bajo': return 'success'; default: return 'default'; }
+  const eliminarIncidente = (id: string) => {
+    if(confirm('¿Eliminar incidente? (Soft-delete)')) setIncidentes(prev => prev.map(i => i.id === id ? { ...i, activa: false, logs: [{ fecha: obtenerFechaFormateada(), usuario: 'Admin_Sistema', accion: 'Borrado lógico del incidente.' }, ...i.logs] } : i));
   };
 
-  const incidentesFiltrados = incidentes.filter(inc => (filtroEstado === 'Todos' || inc.estado === filtroEstado) && (inc.id.toLowerCase().includes(searchTerm.toLowerCase()) || inc.tipo.toLowerCase().includes(searchTerm.toLowerCase())));
+  const getNivelColor = (nivel: string) => { switch (nivel) { case 'Crítico': return 'error'; case 'Alto': return 'warning'; case 'Medio': return 'info'; case 'Bajo': return 'success'; default: return 'default'; } };
+  const incidentesFiltrados = incidentes.filter(inc => inc.activa && (filtroEstado === 'Todos' || inc.estado === filtroEstado) && (inc.id.toLowerCase().includes(searchTerm.toLowerCase()) || inc.tipo.toLowerCase().includes(searchTerm.toLowerCase())));
 
   return (
     <Box sx={{ width: '100%', height: '100vh', display: 'flex', flexDirection: 'column' }}>
       <Paper elevation={0} sx={{ flexGrow: 1, borderRadius: 0, display: 'flex', flexDirection: 'column' }}>
-        
-        {/* HEADER */}
         <Box sx={{ p: 3, borderBottom: '1px solid #e0e0e0', bgcolor: 'background.paper' }}>
           <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 1 }}>
             <Box>
@@ -232,10 +207,9 @@ export default function IncidentesView() {
           </Box>
         </Box>
 
-        {/* ÁREA DE TRABAJO */}
         <Box sx={{ p: 3, flexGrow: 1, bgcolor: '#fbfbfb' }}>
           <Box sx={{ display: 'flex', gap: 2, mb: 3 }}>
-            <TextField size="small" placeholder="Buscar por ID o tipo de incidente..." value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} sx={{ flexGrow: 1, maxWidth: 500, '& .MuiOutlinedInput-root': { borderRadius: 0 } }} slotProps={{ input: { startAdornment: (<InputAdornment position="start"><SearchIcon color="action" /></InputAdornment>) } }} />
+            <TextField size="small" placeholder="Buscar por ID o tipo..." value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} sx={{ flexGrow: 1, maxWidth: 500, '& .MuiOutlinedInput-root': { borderRadius: 0 } }} slotProps={{ input: { startAdornment: (<InputAdornment position="start"><SearchIcon color="action" /></InputAdornment>) } }} />
             <TextField select size="small" value={filtroEstado} onChange={(e) => setFiltroEstado(e.target.value)} sx={{ width: 250, '& .MuiOutlinedInput-root': { borderRadius: 0 } }} slotProps={{ input: { startAdornment: (<FilterListIcon sx={{ mr: 1, color: 'action.active' }} />) } }}>
               {['Todos', 'Registrado', 'En Mitigación', 'Reportado ANCI', 'Cerrado'].map(est => <MenuItem key={est} value={est}>{est}</MenuItem>)}
             </TextField>
@@ -256,79 +230,34 @@ export default function IncidentesView() {
                 {incidentesFiltrados.map((inc) => {
                   const pasosCompletados = inc.pasosMitigacion.filter(p => p.completada).length;
                   const totalPasos = inc.pasosMitigacion.length;
-                  
                   return (
                     <TableRow key={inc.id} hover>
-                      <TableCell>
-                        <Typography variant="body2" sx={{ fontWeight: 'bold' }}>{inc.id}</Typography>
-                        <Typography variant="caption" color="text.secondary">{inc.fechaDeteccion}</Typography>
-                      </TableCell>
+                      <TableCell><Typography variant="body2" sx={{ fontWeight: 'bold' }}>{inc.id}</Typography><Typography variant="caption" color="text.secondary">{inc.fechaDeteccion}</Typography></TableCell>
                       <TableCell>
                         <Typography variant="body2" sx={{ fontWeight: 'bold' }}>{inc.tipo}</Typography>
-                        <List disablePadding sx={{ mt: 1 }}>
-                          {inc.pasosMitigacion.map(p => (
-                            <Box key={p.id} sx={{ display: 'flex', alignItems: 'center', mb: 0.5 }}>
-                              {p.completada ? <CheckCircleIcon color="success" sx={{ fontSize: 16, mr: 1 }} /> : <CancelIcon color="error" sx={{ fontSize: 16, mr: 1 }} />}
-                              <Typography variant="caption" sx={{ textDecoration: p.completada ? 'line-through' : 'none', color: p.completada ? 'text.secondary' : 'text.primary' }}>{p.descripcion}</Typography>
-                            </Box>
-                          ))}
-                        </List>
-                        {totalPasos > 0 && (
-                          <Chip icon={<PlaylistAddCheckIcon />} label={`Mitigación: ${pasosCompletados}/${totalPasos} completados`} size="small" color={pasosCompletados === totalPasos ? 'success' : 'info'} variant="outlined" sx={{ mt: 1, borderRadius: 0, height: 20, fontSize: '0.65rem' }} />
-                        )}
+                        <Typography variant="caption" sx={{ display: 'block', maxWidth: 350, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', mb: 0.5 }}>{inc.descripcion}</Typography>
+                        {totalPasos > 0 && <Chip icon={<PlaylistAddCheckIcon />} label={`Mitigación: ${pasosCompletados}/${totalPasos} completados`} size="small" color={pasosCompletados === totalPasos ? 'success' : 'info'} variant="outlined" sx={{ borderRadius: 0, height: 20, fontSize: '0.65rem' }} />}
                       </TableCell>
                       <TableCell><Chip label={inc.nivel} color={getNivelColor(inc.nivel) as any} size="small" sx={{ borderRadius: 0 }} /></TableCell>
                       <TableCell><Chip label={inc.estado} variant={inc.estado === 'Cerrado' ? 'outlined' : 'filled'} color={inc.estado === 'Cerrado' ? 'default' : 'warning'} size="small" sx={{ borderRadius: 0 }} /></TableCell>
-                      
                       <TableCell align="center">
                         <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 0.5 }}>
-                          <Tooltip title="Editar y Gestionar Mitigación">
-                            <IconButton color="secondary" size="small" onClick={() => abrirEdicionIncidente(inc)} sx={{ borderRadius: 0, mr: 1, borderRight: '1px solid #ccc' }}><EditIcon fontSize="small" /></IconButton>
-                          </Tooltip>
+                          <Tooltip title="Editar Mitigación"><IconButton color="secondary" size="small" onClick={() => abrirEdicionIncidente(inc)} sx={{ borderRadius: 0 }}><EditIcon fontSize="small" /></IconButton></Tooltip>
+                          <Tooltip title="Eliminar"><IconButton color="error" size="small" onClick={() => eliminarIncidente(inc.id)} sx={{ borderRadius: 0, mr: 1, borderRight: '1px solid #ccc' }}><DeleteIcon fontSize="small" /></IconButton></Tooltip>
 
                           {/* CICLO DE VIDA DEL REPORTE ANCI */}
-                          {inc.estadoReporteANCI === 'No Generado' && (
-                            <Tooltip title="Generar Reporte Ley Marco">
-                              <IconButton color="error" size="small" onClick={() => abrirAsistenteANCI(inc)} sx={{ borderRadius: 0, mr: 1 }}><SendTimeExtensionIcon fontSize="small" /></IconButton>
-                            </Tooltip>
-                          )}
+                          {inc.estadoReporteANCI === 'No Generado' && <Tooltip title="Gestor de Reportes ANCI"><IconButton color="error" size="small" onClick={() => abrirGestorANCI(inc)} sx={{ borderRadius: 0, mr: 1 }}><PictureAsPdfIcon fontSize="small" /></IconButton></Tooltip>}
                           {inc.estadoReporteANCI === 'Borrador Generado' && (
-                            <>
-                              <Tooltip title="Visualizar / Editar Borrador PDF">
-                                <IconButton color="info" size="small" onClick={() => abrirAsistenteANCI(inc)} sx={{ borderRadius: 0 }}><PictureAsPdfIcon fontSize="small" /></IconButton>
-                              </Tooltip>
-                              <Tooltip title="Enviar Reporte a ANCI Oficialmente">
-                                <IconButton color="success" size="small" onClick={() => preEnviarOficialmenteANCI(inc)} sx={{ borderRadius: 0, mr: 1 }}><SendIcon fontSize="small" /></IconButton>
-                              </Tooltip>
-                            </>
+                            <><Tooltip title="Visualizar Borradores"><IconButton color="info" size="small" onClick={() => abrirGestorANCI(inc)} sx={{ borderRadius: 0 }}><PictureAsPdfIcon fontSize="small" /></IconButton></Tooltip><Tooltip title="Enviar Oficialmente"><IconButton color="success" size="small" onClick={() => preEnviarOficialmenteANCI(inc)} sx={{ borderRadius: 0, mr: 1 }}><SendIcon fontSize="small" /></IconButton></Tooltip></>
                           )}
                           {inc.estadoReporteANCI === 'Enviado' && (
-                            <>
-                              <Tooltip title="Reporte ya Enviado Oficialmente">
-                                <Chip icon={<LockPersonIcon />} label="Enviado" color="success" size="small" sx={{ borderRadius: 0, mr: 1, height: 24 }} />
-                              </Tooltip>
-                              <Tooltip title="Reenviar con Correcciones">
-                                <IconButton color="secondary" size="small" onClick={() => abrirAsistenteANCI(inc)} sx={{ borderRadius: 0 }}><EditIcon fontSize="small" /></IconButton>
-                              </Tooltip>
-                              <Tooltip title="Anular Reporte por Error">
-                                <IconButton color="error" size="small" onClick={() => preAnularReporte(inc)} sx={{ borderRadius: 0 }}><CancelIcon fontSize="small" /></IconButton>
-                              </Tooltip>
-                            </>
+                            <><Tooltip title="Ver Historial de Enviados"><Chip icon={<LockPersonIcon />} label="Enviado" color="success" size="small" onClick={() => abrirGestorANCI(inc)} sx={{ borderRadius: 0, mr: 1, height: 24, cursor: 'pointer' }} /></Tooltip><Tooltip title="Anular Reporte"><IconButton color="error" size="small" onClick={() => preAnularReporte(inc)} sx={{ borderRadius: 0 }}><CancelIcon fontSize="small" /></IconButton></Tooltip></>
                           )}
                           {inc.estadoReporteANCI === 'Anulado' && (
-                            <>
-                              <Tooltip title="Reporte Previo Anulado">
-                                <Chip label="Anulado" color="error" variant="outlined" size="small" sx={{ borderRadius: 0, mr: 1, height: 24 }} />
-                              </Tooltip>
-                              <Tooltip title="Generar Nuevo Reporte Rectificado">
-                                <IconButton color="error" size="small" onClick={() => abrirAsistenteANCI(inc)} sx={{ borderRadius: 0 }}><SendTimeExtensionIcon fontSize="small" /></IconButton>
-                              </Tooltip>
-                            </>
+                            <><Tooltip title="Ver Anulados"><Chip label="Anulado" color="error" variant="outlined" size="small" onClick={() => abrirGestorANCI(inc)} sx={{ borderRadius: 0, mr: 1, height: 24, cursor: 'pointer' }} /></Tooltip><Tooltip title="Generar Nuevo"><IconButton color="error" size="small" onClick={() => abrirGestorANCI(inc)} sx={{ borderRadius: 0 }}><SendTimeExtensionIcon fontSize="small" /></IconButton></Tooltip></>
                           )}
 
-                          <Tooltip title="Ver Trazabilidad Forense">
-                            <IconButton color="primary" size="small" onClick={() => { setIncidenteSel(inc); setDrawerAbierto(true); }} sx={{ borderRadius: 0, ml: 1, borderLeft: '1px solid #ccc' }}><HistoryIcon fontSize="small" /></IconButton>
-                          </Tooltip>
+                          <Tooltip title="Ver Trazabilidad"><IconButton color="primary" size="small" onClick={() => { setIncidenteSel(inc); setDrawerAbierto(true); }} sx={{ borderRadius: 0, ml: 1, borderLeft: '1px solid #ccc' }}><HistoryIcon fontSize="small" /></IconButton></Tooltip>
                         </Box>
                       </TableCell>
                     </TableRow>
@@ -365,7 +294,7 @@ export default function IncidentesView() {
             {formIncidente.pasosMitigacion?.map(paso => (
               <Box key={paso.id} sx={{ display: 'flex', alignItems: 'center', mb: 1, p: 1, bgcolor: '#fff', border: '1px solid #ddd' }}>
                 {paso.completada ? <CheckCircleIcon color="success" sx={{ fontSize: 20, mr: 1, cursor: 'pointer' }} onClick={() => togglePasoCompletado(paso.id, !paso.completada)} /> : <CancelIcon color="error" sx={{ fontSize: 20, mr: 1, cursor: 'pointer' }} onClick={() => togglePasoCompletado(paso.id, !paso.completada)} />}
-                <TextField fullWidth size="small" variant="standard" value={paso.descripcion} onChange={e => setFormIncidente({...formIncidente, pasosMitigacion: formIncidente.pasosMitigacion?.map(p => p.id === paso.id ? {...p, descripcion: e.target.value} : p)})} InputProps={{ disableUnderline: true, sx: { textDecoration: paso.completada ? 'line-through' : 'none', fontWeight: 'bold' } }} />
+                <TextField fullWidth size="small" variant="standard" value={paso.descripcion} onChange={e => setFormIncidente({...formIncidente, pasosMitigacion: formIncidente.pasosMitigacion?.map(p => p.id === paso.id ? {...p, descripcion: e.target.value} : p)})} slotProps={{ input: { disableUnderline: true, sx: { textDecoration: paso.completada ? 'line-through' : 'none', fontWeight: 'bold' } } }} />
               </Box>
             ))}
             <Box sx={{ display: 'flex', gap: 1, mt: 2 }}>
@@ -380,26 +309,51 @@ export default function IncidentesView() {
         </DialogActions>
       </Dialog>
 
-      {/* MODAL: ASISTENTE DE REPORTE ANCI Y GENERACIÓN DE BORRADOR */}
-      <Dialog open={modalANCIAbierto} onClose={() => setModalANCIAbierto(false)} maxWidth="md" fullWidth sx={{ '& .MuiDialog-paper': { borderRadius: 0 } }}>
-        <DialogTitle sx={{ bgcolor: 'info.main', color: 'white', display: 'flex', alignItems: 'center', gap: 1 }}>
-          <PictureAsPdfIcon /> Asistente de Reporte Oficial ANCI
+      {/* MODAL: GESTOR DE REPORTES ANCI */}
+      <Dialog open={modalANCIAbierto} onClose={() => setModalANCIAbierto(false)} maxWidth="md" fullWidth sx={{ '& .MuiDialog-paper': { borderRadius: 0, minHeight: 400 } }}>
+        <DialogTitle sx={{ bgcolor: 'info.main', color: 'white', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}><PictureAsPdfIcon /> Gestor de Reportes ANCI</Box>
+          <Typography variant="body2">ID: {incidenteANCI?.id}</Typography>
         </DialogTitle>
-        <DialogContent sx={{ mt: 3, display: 'flex', flexDirection: 'column', gap: 3 }}>
-          <Alert severity="info" sx={{ borderRadius: 0 }}>
-            Llene el formulario legal para generar un borrador (Draft). El reporte no será enviado automáticamente a la autoridad hasta que usted lo apruebe en la tabla principal.
-          </Alert>
-          <TextField label="Responsable del Reporte" fullWidth value={formANCI.responsable} onChange={e => setFormANCI({...formANCI, responsable: e.target.value})} slotProps={{ input: { sx: { borderRadius: 0 } } }} />
-          <TextField label="Indicadores de Compromiso (IOCs)" placeholder="Ej: Hashes, dominios, IPs atacantes..." fullWidth multiline rows={2} required value={formANCI.ioc} onChange={e => setFormANCI({...formANCI, ioc: e.target.value})} slotProps={{ input: { sx: { borderRadius: 0 } } }} />
-          <TextField label="Vulnerabilidad Explotada / Vector de Ataque" fullWidth required value={formANCI.vulnerabilidad} onChange={e => setFormANCI({...formANCI, vulnerabilidad: e.target.value})} slotProps={{ input: { sx: { borderRadius: 0 } } }} />
-          <TextField label="Medidas de mitigación tomadas" placeholder="Resumen de contención..." fullWidth multiline rows={2} value={formANCI.medidas} onChange={e => setFormANCI({...formANCI, medidas: e.target.value})} slotProps={{ input: { sx: { borderRadius: 0 } } }} />
-          <TextField select label="Evaluación Inicial de Impacto" fullWidth value={formANCI.impacto} onChange={e => setFormANCI({...formANCI, impacto: e.target.value})} slotProps={{ input: { sx: { borderRadius: 0 } } }}>
-            {['Sin impacto a operaciones', 'Degradación de servicios', 'Caída total de infraestructura'].map(opt => <MenuItem key={opt} value={opt}>{opt}</MenuItem>)}
-          </TextField>
+        <Box sx={{ borderBottom: 1, borderColor: 'divider', bgcolor: '#f9f9f9' }}>
+          <Tabs value={tabANCI} onChange={(_e, v) => setTabANCI(v)} textColor="primary">
+            <Tab label="Generar Nuevo Reporte" sx={{ textTransform: 'none', fontWeight: 'bold' }} />
+            <Tab label={`Historial de Reportes Generados (${incidenteANCI?.reportesGenerados.length})`} sx={{ textTransform: 'none', fontWeight: 'bold' }} />
+          </Tabs>
+        </Box>
+        <DialogContent sx={{ mt: 1, display: 'flex', flexDirection: 'column', gap: 3 }}>
+          {tabANCI === 0 && (
+            <>
+              <Alert severity="info" sx={{ borderRadius: 0 }}>Llene el formulario legal para generar un borrador (Draft). El reporte NO será enviado a la autoridad hasta que usted lo apruebe.</Alert>
+              <TextField label="Indicadores de Compromiso (IOCs)" fullWidth multiline rows={2} required value={formANCI.ioc} onChange={e => setFormANCI({...formANCI, ioc: e.target.value})} slotProps={{ input: { sx: { borderRadius: 0 } } }} />
+              <TextField label="Vulnerabilidad Explotada / Vector de Ataque" fullWidth required value={formANCI.vulnerabilidad} onChange={e => setFormANCI({...formANCI, vulnerabilidad: e.target.value})} slotProps={{ input: { sx: { borderRadius: 0 } } }} />
+              <Button onClick={preGuardarBorradorANCI} variant="contained" color="info" startIcon={<PictureAsPdfIcon />} sx={{ borderRadius: 0, mt: 2, alignSelf: 'flex-end' }}>Generar Nuevo Borrador y PDF</Button>
+            </>
+          )}
+          {tabANCI === 1 && (
+            <List disablePadding>
+              {incidenteANCI?.reportesGenerados.length === 0 ? <Typography variant="body2" sx={{ textAlign: 'center', mt: 4 }}>No se han generado reportes para este incidente.</Typography> : 
+                incidenteANCI?.reportesGenerados.map(rep => (
+                  <ListItem key={rep.id} sx={{ border: '1px solid #e0e0e0', mb: 1, p: 2, display: 'flex', justifyContent: 'space-between', bgcolor: rep.estado === 'Anulado' ? 'rgba(211,47,47,0.05)' : '#fff' }}>
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+                      <PictureAsPdfIcon color={rep.estado === 'Anulado' ? 'disabled' : 'error'} />
+                      <Box>
+                        <Typography variant="body2" sx={{ fontWeight: 'bold', textDecoration: rep.estado === 'Anulado' ? 'line-through' : 'none' }}>{rep.archivo}</Typography>
+                        <Typography variant="caption" color="text.secondary">Versión: {rep.version} | Creado: {rep.fechaGeneracion}</Typography>
+                      </Box>
+                    </Box>
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+                      <Chip label={rep.estado} color={rep.estado === 'Enviado' ? 'success' : rep.estado === 'Borrador' ? 'info' : 'error'} size="small" variant="outlined" sx={{ borderRadius: 0 }} />
+                      <Button size="small" variant="outlined" sx={{ borderRadius: 0 }}>Ver PDF</Button>
+                    </Box>
+                  </ListItem>
+                ))
+              }
+            </List>
+          )}
         </DialogContent>
-        <DialogActions sx={{ p: 3, bgcolor: '#f9f9f9', justifyContent: 'space-between' }}>
-          <Button onClick={() => setModalANCIAbierto(false)} color="inherit" sx={{ borderRadius: 0 }}>Cancelar</Button>
-          <Button onClick={preGuardarBorradorANCI} variant="contained" color="info" startIcon={<PictureAsPdfIcon />} sx={{ borderRadius: 0 }}>Guardar Borrador y PDF</Button>
+        <DialogActions sx={{ p: 2, bgcolor: '#f9f9f9' }}>
+          <Button onClick={() => setModalANCIAbierto(false)} color="inherit" sx={{ borderRadius: 0 }}>Cerrar Gestor</Button>
         </DialogActions>
       </Dialog>
 
@@ -410,18 +364,13 @@ export default function IncidentesView() {
         </DialogTitle>
         <DialogContent sx={{ mt: 3, display: 'flex', flexDirection: 'column', gap: 2 }}>
           <Alert severity="warning" sx={{ borderRadius: 0 }}>
-            {accionPendienteLog === 'AnularReporte' 
-              ? 'ESTRICTAMENTE OBLIGATORIO: Especifique la justificación técnica o legal para anular un reporte oficial ya emitido a la autoridad.'
-              : 'Para garantizar la trazabilidad forense, detalla el motivo del cambio y si requieres que otra jefatura revise este avance.'}
+            {accionPendienteLog === 'AnularReporte' ? 'ESTRICTAMENTE OBLIGATORIO: Justifique técnica o legalmente la anulación del reporte.' : 'Para garantizar la trazabilidad forense, detalla el motivo del cambio.'}
           </Alert>
           <TextField 
-            label={accionPendienteLog === 'AnularReporte' ? "Razón de Anulación (Obligatoria)" : "Nota de Contexto (Opcional)"} 
-            fullWidth multiline rows={3} 
-            value={notaContexto} onChange={e => setNotaContexto(e.target.value)} 
-            placeholder={accionPendienteLog === 'AnularReporte' ? "Ej: Se detectó un error en los indicadores..." : "Ej: Se finalizó el aislamiento del servidor afectado."}
+            label={accionPendienteLog === 'AnularReporte' ? "Razón de Anulación" : "Nota de Contexto (Opcional)"} 
+            fullWidth multiline rows={3} value={notaContexto} onChange={e => setNotaContexto(e.target.value)} 
             slotProps={{ input: { sx: { borderRadius: 0 } } }} 
           />
-          
           {accionPendienteLog !== 'AnularReporte' && (
             <Box sx={{ mt: 2, p: 2, border: '1px solid #e0e0e0', bgcolor: 'rgba(0,0,0,0.02)' }}>
               <Typography variant="subtitle2" sx={{ mb: 1, fontWeight: 'bold' }}>Validación y Asignación de Revisión</Typography>
@@ -430,16 +379,14 @@ export default function IncidentesView() {
                   {requiereVerificacionModal ? <CheckCircleIcon color="primary" sx={{ fontSize: 20, mr: 1 }} /> : <CancelIcon color="action" sx={{ fontSize: 20, mr: 1 }} />}
                   <Typography variant="body2">Requiere Verificación</Typography>
                 </Box>
-                {requiereVerificacionModal && (
-                  <TextField size="small" placeholder="Asignar revisión a..." value={asignadoAModal} onChange={e => setAsignadoAModal(e.target.value)} sx={{ flexGrow: 1, '& .MuiOutlinedInput-root': { borderRadius: 0 } }} InputProps={{ startAdornment: (<InputAdornment position="start"><AssignmentIndIcon fontSize="small" /></InputAdornment>) }} />
-                )}
+                {requiereVerificacionModal && <TextField size="small" placeholder="Asignar revisión a..." value={asignadoAModal} onChange={e => setAsignadoAModal(e.target.value)} sx={{ flexGrow: 1, '& .MuiOutlinedInput-root': { borderRadius: 0 } }} slotProps={{ input: { startAdornment: (<InputAdornment position="start"><AssignmentIndIcon fontSize="small" /></InputAdornment>) } }} />}
               </Box>
             </Box>
           )}
         </DialogContent>
         <DialogActions sx={{ p: 3 }}>
-          <Button onClick={() => setModalLogAbierto(false)} color="inherit" sx={{ borderRadius: 0 }}>Cancelar Guardado</Button>
-          <Button onClick={confirmarGuardadoLog} variant="contained" color="warning" sx={{ borderRadius: 0 }}>Confirmar y Guardar Registro</Button>
+          <Button onClick={() => setModalLogAbierto(false)} color="inherit" sx={{ borderRadius: 0 }}>Cancelar</Button>
+          <Button onClick={confirmarGuardadoLog} variant="contained" color="warning" sx={{ borderRadius: 0 }}>Sellar Registro</Button>
         </DialogActions>
       </Dialog>
 
