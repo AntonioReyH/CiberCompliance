@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { 
   Box, Paper, Typography, Table, TableBody, TableCell, TableContainer, 
   TableHead, TableRow, Chip, IconButton, Tooltip, TextField, 
@@ -28,11 +28,13 @@ const obtenerFechaFormateada = () => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 };
 
-interface ArchivoAdjunto { id: string; nombre: string; fecha: string; }
-interface ComentarioHito { id: string; texto: string; autor: string; fecha: string; }
+// INTERFACES ALINEADAS A PRISMA
+interface ArchivoAdjunto { id: number; codigo: string; nombre: string; fecha: string; }
+interface ComentarioHito { id: number; codigo: string; texto: string; autor: string; fecha: string; }
 
 interface HitoTarea { 
-  id: string; 
+  id: number; 
+  codigo: string;
   descripcion: string; 
   relacionSiguiente: 'AND' | 'OR';
   implementada: boolean;
@@ -42,50 +44,62 @@ interface HitoTarea {
   subtareas?: HitoTarea[]; 
 }
 
-interface LogAccion { fecha: string; usuario: string; accion: string; tipoHistorial: 'Regla' | 'Hitos' | 'Comentario'; notaContexto?: string; }
+interface LogAccion { id?: number; fecha: string; usuario: string; accion: string; tipoHistorial: 'Regla' | 'Hitos' | 'Comentario'; notaContexto?: string; }
 
 interface ControlSeguimiento { 
-  id: string; descripcion: string; 
+  id: number; 
+  codigo: string;
+  descripcion: string; 
   estado: 'Implementado' | 'En Proceso' | 'No Implementado' | 'Pendiente Verificación'; 
   hitos: HitoTarea[]; 
   archivosGenerales: ArchivoAdjunto[];
   requiereEnvioANCI: boolean; 
   logsAcciones: LogAccion[]; 
-  activo: boolean; 
+  isActive: boolean; 
 }
 
 interface Evaluacion { 
-  id: string; reglaEvaluar: string; 
+  id: number; 
+  codigo: string;
+  reglaEvaluar: string; 
   estadoAuditoria: 'Pendiente de Revisión' | 'Aprobado' | 'Rechazado'; 
   hitosComprobables: HitoTarea[]; 
   logs: LogAccion[]; 
-  activo: boolean; 
+  isActive: boolean; 
 }
 
 type TipoCambio = 'Nuevo' | 'Eliminado' | 'Modificado' | 'Igual';
-interface AnalisisCambio { id: string; tipo: TipoCambio; remoto: any | null; local: ControlSeguimiento | null; seleccionado: boolean; }
-
-const MOCK_CONTROLES: ControlSeguimiento[] = [
-  {
-    id: 'DOC-001', descripcion: 'Diseño de red compartimentada y Firewall.', estado: 'En Proceso', requiereEnvioANCI: true, activo: true, archivosGenerales: [],
-    hitos: [
-      { 
-        id: 'H1', descripcion: 'Asegurar perímetro de red', relacionSiguiente: 'AND', implementada: false, verificada: false, archivos: [], comentarios: [],
-        subtareas: [
-          { id: 'H1.1', descripcion: 'Respaldar config', relacionSiguiente: 'OR', implementada: true, verificada: true, archivos: [], comentarios: [] },
-          { id: 'H1.2', descripcion: 'Verificar puertos', relacionSiguiente: 'AND', implementada: false, verificada: false, archivos: [], comentarios: [] }
-        ] 
-      }
-    ],
-    logsAcciones: [{ fecha: '2026-10-01 10:00', usuario: 'Admin_Sistema', accion: "Creación de control 'DOC-001'.", tipoHistorial: 'Regla' }]
-  }
-];
+interface AnalisisCambio { codigo: string; tipo: TipoCambio; remoto: any | null; local: ControlSeguimiento | null; seleccionado: boolean; }
 
 export default function SeguimientoView() {
   const [tabPrincipal, setTabPrincipal] = useState(0);
   const [filtroEstado, setFiltroEstado] = useState('Todos');
-  const [controles, setControles] = useState<ControlSeguimiento[]>(MOCK_CONTROLES);
+  
+  // ESTADO INICIAL VACÍO PARA RECIBIR DATOS DEL BACKEND
+  const [controles, setControles] = useState<ControlSeguimiento[]>([]);
   const [evaluaciones, setEvaluaciones] = useState<Evaluacion[]>([]);
+  
+  // --- CONEXIÓN A LA API ---
+  const fetchControles = async () => {
+    try {
+      const respuesta = await fetch('http://localhost:3001/controles');
+      if (respuesta.ok) {
+        const datos = await respuesta.json();
+        // Mapeamos los datos de DB a nuestra interfaz de frontend
+        setControles(datos.map((c: any) => ({
+          ...c,
+          logsAcciones: c.logsAcciones || [],
+          archivosGenerales: c.archivosGenerales || []
+        })));
+      }
+    } catch (error) {
+      console.error("Error al conectar con la API de controles:", error);
+    }
+  };
+
+  useEffect(() => {
+    fetchControles();
+  }, []);
   
   // ESTADOS MODALES EDICIÓN
   const [modalControlAbierto, setModalControlAbierto] = useState(false);
@@ -95,39 +109,31 @@ export default function SeguimientoView() {
   const [modoEval, setModoEval] = useState<'Crear' | 'Editar'>('Crear');
   
   const [formControl, setFormControl] = useState<Partial<ControlSeguimiento>>({});
-  const [controlOriginal, setControlOriginal] = useState<Partial<ControlSeguimiento>>({});
-  
   const [formEval, setFormEval] = useState<Partial<Evaluacion>>({});
-  const [evalOriginal, setEvalOriginal] = useState<Partial<Evaluacion>>({});
   
   const [nuevoHitoTexto, setNuevoHitoTexto] = useState('');
   const [nuevoHitoEvalTexto, setNuevoHitoEvalTexto] = useState('');
-  const [nuevaSubtareaTexto, setNuevaSubtareaTexto] = useState<{[key:string]: string}>({});
+  const [nuevaSubtareaTexto, setNuevaSubtareaTexto] = useState<{[key: number]: string}>({});
 
-  // ESTADOS MODAL DE LOG/CONTEXTO FINAL
   const [modalLogAbierto, setModalLogAbierto] = useState(false);
   const [notaContexto, setNotaContexto] = useState('');
   const [entidadGuardando, setEntidadGuardando] = useState<'Control' | 'Evaluacion'>('Control');
   const [logsPendientes, setLogsPendientes] = useState<LogAccion[]>([]);
 
-  // ESTADOS DRAWER TRAZABILIDAD
   const [drawerAbierto, setDrawerAbierto] = useState(false);
   const [controlSel, setControlSel] = useState<ControlSeguimiento | null>(null);
   const [evalSel, setEvalSel] = useState<Evaluacion | null>(null);
   const [tabHistorial, setTabHistorial] = useState(0);
 
-  // --- ESTADO MODAL DETALLES UNIFICADO ---
   const [modalHitoDetalles, setModalHitoDetalles] = useState(false);
-  const [hitoActivoId, setHitoActivoId] = useState<string | null>(null);
+  const [hitoActivoId, setHitoActivoId] = useState<number | null>(null);
   const [nuevoComentarioHito, setNuevoComentarioHito] = useState('');
 
-  // ESTADOS GITHUB
   const [modalSyncAbierto, setModalSyncAbierto] = useState(false);
   const [analisis, setAnalisis] = useState<AnalisisCambio[]>([]);
   const [sincronizando, setSincronizando] = useState(false);
   const [cambioDetalleEnVista, setCambioDetalleEnVista] = useState<AnalisisCambio | null>(null);
 
-  // --- LÓGICA SINCRONIZACIÓN ---
   const iniciarSincronizacion = async () => {
     setSincronizando(true); setModalSyncAbierto(true);
     try {
@@ -138,13 +144,13 @@ export default function SeguimientoView() {
       const datosRemotos: any[] = await resData.json();
 
       const nuevosAnalisis: AnalisisCambio[] = [];
-      const idsProcesados = new Set<string>();
+      const codigosProcesados = new Set<string>();
 
       datosRemotos.forEach(remoto => {
-        idsProcesados.add(remoto.id);
-        const local = controles.find(c => c.id === remoto.id);
-        if (!local) nuevosAnalisis.push({ id: remoto.id, tipo: 'Nuevo', remoto, local: null, seleccionado: true });
-        else nuevosAnalisis.push({ id: remoto.id, tipo: (local.descripcion === remoto.descripcion) ? 'Igual' : 'Modificado', remoto, local, seleccionado: local.descripcion !== remoto.descripcion });
+        codigosProcesados.add(remoto.id);
+        const local = controles.find(c => c.codigo === remoto.id);
+        if (!local) nuevosAnalisis.push({ codigo: remoto.id, tipo: 'Nuevo', remoto, local: null, seleccionado: true });
+        else nuevosAnalisis.push({ codigo: remoto.id, tipo: (local.descripcion === remoto.descripcion) ? 'Igual' : 'Modificado', remoto, local, seleccionado: local.descripcion !== remoto.descripcion });
       });
       setAnalisis(nuevosAnalisis);
     } catch (err) { alert("Error al sincronizar matriz oficial."); setModalSyncAbierto(false); } finally { setSincronizando(false); }
@@ -155,15 +161,14 @@ export default function SeguimientoView() {
     const fechaLog = obtenerFechaFormateada();
     analisis.filter(a => a.seleccionado).forEach(cambio => {
       if (cambio.tipo === 'Nuevo' && cambio.remoto) {
-        nuevosControles.push({ ...cambio.remoto, estado: 'Pendiente', hitos: [], requiereEnvioANCI: false, activo: true, logsAcciones: [{ fecha: fechaLog, usuario: 'Sistema_Sync', accion: 'Control importado de Repositorio.', tipoHistorial: 'Regla' }] });
+        nuevosControles.push({ ...cambio.remoto, id: Date.now(), codigo: cambio.codigo, estado: 'No Implementado', hitos: [], requiereEnvioANCI: false, isActive: true, logsAcciones: [{ fecha: fechaLog, usuario: 'Sistema_Sync', accion: 'Control importado de Repositorio.', tipoHistorial: 'Regla' }] });
       } else if (cambio.tipo === 'Modificado' && cambio.remoto) {
-        nuevosControles = nuevosControles.map(c => c.id === cambio.id ? { ...c, descripcion: cambio.remoto.descripcion, logsAcciones: [{ fecha: fechaLog, usuario: 'Sistema_Sync', accion: 'Descripción actualizada de Repositorio.', tipoHistorial: 'Regla' }, ...c.logsAcciones] } : c);
+        nuevosControles = nuevosControles.map(c => c.codigo === cambio.codigo ? { ...c, descripcion: cambio.remoto.descripcion, logsAcciones: [{ fecha: fechaLog, usuario: 'Sistema_Sync', accion: 'Descripción actualizada de Repositorio.', tipoHistorial: 'Regla' }, ...c.logsAcciones] } : c);
       }
     });
     setControles(nuevosControles); setModalSyncAbierto(false);
   };
 
-  // --- MOTOR LÓGICO Y ESTADOS DE ÁRBOL ---
   const recalcularEstadoHitos = (hitos: HitoTarea[]): HitoTarea[] => {
     return hitos.map(h => {
       if (h.subtareas && h.subtareas.length > 0) {
@@ -218,8 +223,7 @@ export default function SeguimientoView() {
     }
   };
 
-  // --- INTERACCIONES DE USUARIO EN EL ÁRBOL ---
-  const toggleEjecucion = (idHito: string, current: boolean, descripcion: string, entidad: 'Control'|'Evaluacion') => {
+  const toggleEjecucion = (idHito: number, current: boolean, descripcion: string, entidad: 'Control'|'Evaluacion') => {
     const arr = entidad === 'Control' ? formControl.hitos : formEval.hitosComprobables;
     const actualizar = (hitos: HitoTarea[]): HitoTarea[] => hitos.map(h => {
       if (h.id === idHito) return { ...h, implementada: !current, verificada: !current ? h.verificada : false };
@@ -230,7 +234,7 @@ export default function SeguimientoView() {
     setLogsPendientes(prev => [...prev, { fecha: obtenerFechaFormateada(), usuario: 'Admin_Sistema', accion: `Se marcó la tarea '${descripcion}' como ${!current ? 'Ejecutada' : 'Pendiente'}.`, tipoHistorial: 'Hitos' }]);
   };
 
-  const toggleVerificacion = (idHito: string, current: boolean, descripcion: string, entidad: 'Control'|'Evaluacion') => {
+  const toggleVerificacion = (idHito: number, current: boolean, descripcion: string, entidad: 'Control'|'Evaluacion') => {
     const arr = entidad === 'Control' ? formControl.hitos : formEval.hitosComprobables;
     const actualizar = (hitos: HitoTarea[]): HitoTarea[] => hitos.map(h => {
       if (h.id === idHito && h.implementada) return { ...h, verificada: !current };
@@ -241,7 +245,7 @@ export default function SeguimientoView() {
     setLogsPendientes(prev => [...prev, { fecha: obtenerFechaFormateada(), usuario: 'Admin_Sistema', accion: `Se ${!current ? 'verificó con éxito (4-ojos)' : 'retiró la verificación de'} la tarea '${descripcion}'.`, tipoHistorial: 'Hitos' }]);
   };
 
-  const cambiarOperador = (idHito: string, nuevoOp: 'AND' | 'OR', entidad: 'Control'|'Evaluacion') => {
+  const cambiarOperador = (idHito: number, nuevoOp: 'AND' | 'OR', entidad: 'Control'|'Evaluacion') => {
     const arr = entidad === 'Control' ? formControl.hitos : formEval.hitosComprobables;
     const actualizar = (hitos: HitoTarea[]): HitoTarea[] => hitos.map(h => {
       if (h.id === idHito) return { ...h, relacionSiguiente: nuevoOp };
@@ -254,17 +258,17 @@ export default function SeguimientoView() {
   const agregarHito = (entidad: 'Control'|'Evaluacion') => {
     const texto = entidad === 'Control' ? nuevoHitoTexto : nuevoHitoEvalTexto;
     if (!texto.trim()) return;
-    const nuevo: HitoTarea = { id: `H-${Math.floor(Math.random()*1000)}`, descripcion: texto, relacionSiguiente: 'AND', implementada: false, verificada: false, archivos: [], comentarios: [] };
+    const nuevo: HitoTarea = { id: Date.now(), codigo: `H-${Math.floor(Math.random()*1000)}`, descripcion: texto, relacionSiguiente: 'AND', implementada: false, verificada: false, archivos: [], comentarios: [] };
     const arr = entidad === 'Control' ? formControl.hitos : formEval.hitosComprobables;
     procesarCambioHitoTree([...(arr || []), nuevo], entidad);
     entidad === 'Control' ? setNuevoHitoTexto('') : setNuevoHitoEvalTexto('');
     setLogsPendientes(prev => [...prev, { fecha: obtenerFechaFormateada(), usuario: 'Admin_Sistema', accion: `Se añadió el nuevo hito principal '${texto}'.`, tipoHistorial: 'Hitos' }]);
   };
 
-  const agregarSubtarea = (idPadre: string, entidad: 'Control'|'Evaluacion') => {
+  const agregarSubtarea = (idPadre: number, entidad: 'Control'|'Evaluacion') => {
     const texto = nuevaSubtareaTexto[idPadre];
     if (!texto?.trim()) return;
-    const subt: HitoTarea = { id: `S-${Math.floor(Math.random()*1000)}`, descripcion: texto, relacionSiguiente: 'AND', implementada: false, verificada: false, archivos: [], comentarios: [] };
+    const subt: HitoTarea = { id: Date.now(), codigo: `S-${Math.floor(Math.random()*1000)}`, descripcion: texto, relacionSiguiente: 'AND', implementada: false, verificada: false, archivos: [], comentarios: [] };
     const arr = entidad === 'Control' ? formControl.hitos : formEval.hitosComprobables;
     const actualizar = (hitos: HitoTarea[]): HitoTarea[] => hitos.map(h => {
       if (h.id === idPadre) return { ...h, subtareas: [...(h.subtareas || []), subt] };
@@ -276,14 +280,13 @@ export default function SeguimientoView() {
     setLogsPendientes(prev => [...prev, { fecha: obtenerFechaFormateada(), usuario: 'Admin_Sistema', accion: `Se añadió subtarea '${texto}'.`, tipoHistorial: 'Hitos' }]);
   };
 
-  // --- LÓGICA DEL PANEL UNIFICADO DE DETALLES (ARCHIVOS Y NOTAS POR HITO) ---
-  const findHito = (hitos: HitoTarea[], id: string): HitoTarea | null => {
+  const findHito = (hitos: HitoTarea[], id: number): HitoTarea | null => {
     for (const h of hitos) { if (h.id === id) return h; if (h.subtareas) { const f = findHito(h.subtareas, id); if (f) return f; } } return null;
   };
   const hitoActivo = hitoActivoId ? findHito(entidadGuardando === 'Control' ? (formControl.hitos || []) : (formEval.hitosComprobables || []), hitoActivoId) : null;
 
-  const actualizarHitoEnForm = (idHito: string, actualizador: (h: HitoTarea) => HitoTarea) => {
-    const updateHitoInTree = (hitos: HitoTarea[], id: string, updater: (h: HitoTarea) => HitoTarea): HitoTarea[] => hitos.map(h => { if (h.id === id) return updater(h); if (h.subtareas) return { ...h, subtareas: updateHitoInTree(h.subtareas, id, updater) }; return h; });
+  const actualizarHitoEnForm = (idHito: number, actualizador: (h: HitoTarea) => HitoTarea) => {
+    const updateHitoInTree = (hitos: HitoTarea[], id: number, updater: (h: HitoTarea) => HitoTarea): HitoTarea[] => hitos.map(h => { if (h.id === id) return updater(h); if (h.subtareas) return { ...h, subtareas: updateHitoInTree(h.subtareas, id, updater) }; return h; });
     if (entidadGuardando === 'Control') {
       const nuevos = updateHitoInTree(formControl.hitos || [], idHito, actualizador);
       setFormControl({ ...formControl, hitos: nuevos });
@@ -296,7 +299,7 @@ export default function SeguimientoView() {
   const agregarArchivoHito = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0] && hitoActivoId) {
       const archNombre = e.target.files[0].name;
-      const nuevoArch: ArchivoAdjunto = { id: `A-${Math.floor(Math.random()*10000)}`, nombre: archNombre, fecha: obtenerFechaFormateada() };
+      const nuevoArch: ArchivoAdjunto = { id: Date.now(), codigo: `A-${Math.floor(Math.random()*10000)}`, nombre: archNombre, fecha: obtenerFechaFormateada() };
       actualizarHitoEnForm(hitoActivoId, h => ({ ...h, archivos: [...(h.archivos || []), nuevoArch] }));
       setLogsPendientes(prev => [...prev, { fecha: obtenerFechaFormateada(), usuario: 'Admin_Sistema', accion: `Se adjuntó la evidencia '${archNombre}' a la tarea '${hitoActivo?.descripcion}'.`, tipoHistorial: 'Regla' }]);
     }
@@ -304,60 +307,80 @@ export default function SeguimientoView() {
 
   const agregarComentarioHito = () => {
     if (!nuevoComentarioHito.trim() || !hitoActivoId) return;
-    const nuevoCom: ComentarioHito = { id: `C-${Math.floor(Math.random()*10000)}`, texto: nuevoComentarioHito, autor: 'Admin_Sistema', fecha: obtenerFechaFormateada() };
+    const nuevoCom: ComentarioHito = { id: Date.now(), codigo: `C-${Math.floor(Math.random()*10000)}`, texto: nuevoComentarioHito, autor: 'Admin_Sistema', fecha: obtenerFechaFormateada() };
     actualizarHitoEnForm(hitoActivoId, h => ({ ...h, comentarios: [...(h.comentarios || []), nuevoCom] }));
     setNuevoComentarioHito('');
     setLogsPendientes(prev => [...prev, { fecha: obtenerFechaFormateada(), usuario: 'Admin_Sistema', accion: `Se añadió un comentario a la tarea '${hitoActivo?.descripcion}'.`, tipoHistorial: 'Comentario', notaContexto: nuevoComentarioHito }]);
   };
 
-  // --- CRUD BASE Y GUARDADO FINAL ---
   const abrirCreacionControl = () => { 
-    const nuevo = { id: `CTRL-${Math.floor(Math.random()*1000)}`, descripcion: '', estado: 'No Implementado', requiereEnvioANCI: false, hitos: [], archivosGenerales: [], logsAcciones: [], activo: true } as ControlSeguimiento;
-    setEntidadGuardando('Control'); setModoControl('Crear'); setFormControl(nuevo); setControlOriginal(nuevo); setLogsPendientes([]); setModalControlAbierto(true); 
+    const nuevo = { id: 0, codigo: `DOC-${Math.floor(Math.random()*1000)}`, descripcion: '', estado: 'No Implementado', requiereEnvioANCI: false, hitos: [], archivosGenerales: [], logsAcciones: [], isActive: true } as ControlSeguimiento;
+    setEntidadGuardando('Control'); setModoControl('Crear'); setFormControl(nuevo); setLogsPendientes([]); setModalControlAbierto(true); 
   };
   const abrirEdicionControl = (control: ControlSeguimiento) => { 
-    setEntidadGuardando('Control'); setModoControl('Editar'); setFormControl(JSON.parse(JSON.stringify(control))); setControlOriginal(JSON.parse(JSON.stringify(control))); setLogsPendientes([]); setModalControlAbierto(true); 
+    setEntidadGuardando('Control'); setModoControl('Editar'); setFormControl(JSON.parse(JSON.stringify(control))); setLogsPendientes([]); setModalControlAbierto(true); 
   };
 
   const abrirCreacionEval = () => { 
-    const nueva = { id: `EVAL-${Math.floor(Math.random()*1000)}`, reglaEvaluar: '', estadoAuditoria: 'Pendiente de Revisión', hitosComprobables: [], logs: [], activo: true } as Evaluacion;
-    setEntidadGuardando('Evaluacion'); setModoEval('Crear'); setFormEval(nueva); setEvalOriginal(nueva); setLogsPendientes([]); setModalEvalAbierto(true); 
+    const nueva = { id: 0, codigo: `EVAL-${Math.floor(Math.random()*1000)}`, reglaEvaluar: '', estadoAuditoria: 'Pendiente de Revisión', hitosComprobables: [], logs: [], isActive: true } as Evaluacion;
+    setEntidadGuardando('Evaluacion'); setModoEval('Crear'); setFormEval(nueva); setLogsPendientes([]); setModalEvalAbierto(true); 
   };
   const abrirEdicionEval = (evalu: Evaluacion) => { 
-    setEntidadGuardando('Evaluacion'); setModoEval('Editar'); setFormEval(JSON.parse(JSON.stringify(evalu))); setEvalOriginal(JSON.parse(JSON.stringify(evalu))); setLogsPendientes([]); setModalEvalAbierto(true); 
+    setEntidadGuardando('Evaluacion'); setModoEval('Editar'); setFormEval(JSON.parse(JSON.stringify(evalu))); setLogsPendientes([]); setModalEvalAbierto(true); 
   };
 
   const preGuardarEntidad = () => { setNotaContexto(''); setModalLogAbierto(true); };
 
-  const confirmarGuardado = () => {
-    const fechaAct = obtenerFechaFormateada();
-    const accionGeneral = entidadGuardando === 'Control' 
-        ? (modoControl === 'Crear' ? `Creación de la regla estructural '${formControl.id}'.` : `Modificación general del control '${formControl.id}'.`) 
-        : (modoEval === 'Crear' ? `Apertura del proceso de evaluación '${formEval.id}'.` : `Edición de la evaluación '${formEval.id}'.`);
-
-    const logPrincipal: LogAccion = { fecha: fechaAct, usuario: 'Admin_Sistema', accion: accionGeneral, tipoHistorial: 'Regla', notaContexto: notaContexto || 'Sin nota de contexto' };
-    const todosLosLogs = [...logsPendientes, logPrincipal];
-
+  // EJECUTA LA LLAMADA HTTP A LA BASE DE DATOS
+  const confirmarGuardado = async () => {
     if (entidadGuardando === 'Control') {
-      if (modoControl === 'Crear') setControles([{ ...formControl, logsAcciones: todosLosLogs } as ControlSeguimiento, ...controles]);
-      else setControles(prev => prev.map(c => c.id === formControl.id ? { ...formControl, logsAcciones: [...todosLosLogs, ...c.logsAcciones] } as ControlSeguimiento : c));
+      // Optimistic update para mantener la UI rápida
+      const controlFinal = { ...formControl, logsAcciones: [...logsPendientes] } as ControlSeguimiento;
+      if (modoControl === 'Crear') setControles([controlFinal, ...controles]);
+      else setControles(prev => prev.map(c => c.id === formControl.id ? controlFinal : c));
+
+      // Guardado real en API Backend
+      try {
+        const url = modoControl === 'Crear' ? 'http://localhost:3001/controles' : `http://localhost:3001/controles/${formControl.id}`;
+        const method = modoControl === 'Crear' ? 'POST' : 'PATCH';
+        await fetch(url, {
+          method,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            codigo: formControl.codigo,
+            descripcion: formControl.descripcion,
+            estado: formControl.estado,
+            requiereEnvioANCI: formControl.requiereEnvioANCI,
+            hitos: formControl.hitos // <-- Esta línea faltaba
+          })
+        });
+        fetchControles(); // Refresca IDs reales desde BD
+      } catch (e) {
+        console.error("Error al guardar en BD:", e);
+      }
       setModalControlAbierto(false);
     } else {
-      if (modoEval === 'Crear') setEvaluaciones([{ ...formEval, logs: todosLosLogs } as Evaluacion, ...evaluaciones]);
-      else setEvaluaciones(prev => prev.map(e => e.id === formEval.id ? { ...formEval, logs: [...todosLosLogs, ...e.logs] } as Evaluacion : e));
+      setEvaluaciones(prev => modoEval === 'Crear' ? [{ ...formEval } as Evaluacion, ...prev] : prev.map(e => e.id === formEval.id ? { ...formEval } as Evaluacion : e));
       setModalEvalAbierto(false);
     }
-    
     setModalLogAbierto(false);
   };
 
-  const eliminarControl = (id: string) => { if(confirm('¿Eliminar registro?')) setControles(prev => prev.map(c => c.id === id ? { ...c, activo: false } : c)); };
-  const eliminarEval = (id: string) => { if(confirm('¿Eliminar evaluación?')) setEvaluaciones(prev => prev.map(e => e.id === id ? { ...e, activo: false } : e)); };
+  // EJECUTA EL BORRADO LÓGICO EN LA API
+  const eliminarControl = async (id: number) => { 
+    if(confirm('¿Eliminar registro?')) {
+      setControles(prev => prev.map(c => c.id === id ? { ...c, isActive: false } : c));
+      try {
+        await fetch(`http://localhost:3001/controles/${id}`, { method: 'DELETE' });
+      } catch (e) { console.error("Error borrando en BD:", e); }
+    }
+  };
+  
+  const eliminarEval = (id: number) => { if(confirm('¿Eliminar evaluación?')) setEvaluaciones(prev => prev.map(e => e.id === id ? { ...e, isActive: false } : e)); };
 
-  const controlesVisibles = controles.filter(c => c.activo && (filtroEstado === 'Todos' || c.estado === filtroEstado));
-  const evaluacionesVisibles = evaluaciones.filter(e => e.activo);
+  const controlesVisibles = controles.filter(c => c.isActive && (filtroEstado === 'Todos' || c.estado === filtroEstado));
+  const evaluacionesVisibles = evaluaciones.filter(e => e.isActive);
 
-  // --- RENDERIZADO VISUAL DEL ÁRBOL (CON PARÁMETRO READONLY) ---
   const renderArbolHitos = (tareas: HitoTarea[], entidad: 'Control'|'Evaluacion', nivel = 0, isReadOnly = false) => {
     return tareas.map((t, index) => {
       const tieneSubtareas = t.subtareas && t.subtareas.length > 0;
@@ -388,7 +411,6 @@ export default function SeguimientoView() {
               </Typography>
               
               <Box sx={{ display: 'flex', gap: 1, mt: 0.5 }}>
-                {/* BOTÓN UNIFICADO PARA DETALLES DE LA TAREA */}
                 <Chip 
                   icon={<DescriptionIcon />} 
                   label={`Detalles (${t.archivos?.length || 0} Docs, ${t.comentarios?.length || 0} Notas)`} 
@@ -402,7 +424,6 @@ export default function SeguimientoView() {
           
           {tieneSubtareas && renderArbolHitos(t.subtareas!, entidad, nivel + 1, isReadOnly)}
 
-          {/* SÓLO MOSTRAR INPUT DE AÑADIR SUBTAREA EN MODO EDICIÓN */}
           {nivel === 0 && !isReadOnly && (
             <Box sx={{ display: 'flex', gap: 1, mt: 1, ml: 4 }}>
               <TextField size="small" placeholder={`Añadir requerimiento a '${t.descripcion}'...`} value={nuevaSubtareaTexto[t.id] || ''} onChange={e => setNuevaSubtareaTexto({...nuevaSubtareaTexto, [t.id]: e.target.value})} sx={{ flexGrow: 1, '& .MuiOutlinedInput-root': { borderRadius: 0, height: 30 } }} />
@@ -410,7 +431,6 @@ export default function SeguimientoView() {
             </Box>
           )}
 
-          {/* CONCATENADOR LÓGICO (AND/OR) - DESHABILITADO EN READONLY */}
           {index < tareas.length - 1 && (
             <Box sx={{ ml: 5, my: 0.5, position: 'relative', display: 'flex', alignItems: 'center' }}>
               <Box sx={{ width: 2, height: 20, bgcolor: '#bdbdbd', position: 'absolute', left: 16, top: -10, zIndex: 0 }} />
@@ -480,13 +500,12 @@ export default function SeguimientoView() {
                     {controlesVisibles.map(control => (
                       <TableRow key={control.id} hover>
                         <TableCell>
-                          <Typography variant="body2" sx={{ fontWeight: 'bold' }}>{control.id}</Typography>
+                          <Typography variant="body2" sx={{ fontWeight: 'bold' }}>{control.codigo}</Typography>
                           <Typography variant="caption" sx={{ display: 'block', mt: 0.5 }}>{control.descripcion}</Typography>
                         </TableCell>
                         <TableCell>
                           {control.hitos && control.hitos.length > 0 ? (
                             <Box sx={{ maxHeight: 200, overflowY: 'auto' }}>
-                              {/* RENDER EN MODO LECTURA PARA LA TABLA */}
                               {renderArbolHitos(control.hitos, 'Control', 0, true)}
                             </Box>
                           ) : <Typography variant="caption" color="text.secondary">Sin hitos definidos.</Typography>}
@@ -526,13 +545,12 @@ export default function SeguimientoView() {
                     {evaluacionesVisibles.map(evalu => (
                       <TableRow key={evalu.id} hover>
                         <TableCell>
-                          <Typography variant="body2" sx={{ fontWeight: 'bold' }}>{evalu.id}</Typography>
+                          <Typography variant="body2" sx={{ fontWeight: 'bold' }}>{evalu.codigo}</Typography>
                         </TableCell>
                         <TableCell>
                           <Typography variant="body2" sx={{ mb: 1 }}>{evalu.reglaEvaluar}</Typography>
                           {evalu.hitosComprobables && evalu.hitosComprobables.length > 0 ? (
                             <Box sx={{ maxHeight: 200, overflowY: 'auto' }}>
-                              {/* RENDER EN MODO LECTURA PARA LA TABLA */}
                               {renderArbolHitos(evalu.hitosComprobables, 'Evaluacion', 0, true)}
                             </Box>
                           ) : <Typography variant="caption" color="text.secondary">Sin comprobaciones definidas.</Typography>}
@@ -560,7 +578,7 @@ export default function SeguimientoView() {
         <DialogTitle sx={{ bgcolor: '#101F33', color: 'white' }}>{modoControl} Control y Estructura Forense</DialogTitle>
         <DialogContent sx={{ mt: 3, display: 'flex', flexDirection: 'column', gap: 3 }}>
           <Box sx={{ display: 'flex', gap: 2 }}>
-            <TextField label="ID Control" value={formControl.id || ''} onChange={e => setFormControl({...formControl, id: e.target.value})} disabled={modoControl === 'Editar'} slotProps={{ input: { sx: { borderRadius: 0 } } }} />
+            <TextField label="ID Control" value={formControl.codigo || ''} onChange={e => setFormControl({...formControl, codigo: e.target.value})} disabled={modoControl === 'Editar'} slotProps={{ input: { sx: { borderRadius: 0 } } }} />
             <TextField label="Estado (Autocalculado en base a hitos)" fullWidth value={formControl.estado || 'No Implementado'} disabled slotProps={{ input: { sx: { borderRadius: 0, fontWeight: 'bold', color: 'primary.main' } } }} />
           </Box>
           <TextField label="Descripción de la Regla Principal" fullWidth multiline rows={2} value={formControl.descripcion || ''} onChange={e => setFormControl({...formControl, descripcion: e.target.value})} slotProps={{ input: { sx: { borderRadius: 0 } } }} />
@@ -571,7 +589,6 @@ export default function SeguimientoView() {
           </Alert>
 
           <Box sx={{ bgcolor: 'rgba(0,0,0,0.02)', p: 2, border: '1px solid #e0e0e0', minHeight: 200 }}>
-             {/* RENDER EN MODO EDICIÓN PARA EL MODAL */}
              {formControl.hitos && renderArbolHitos(formControl.hitos, 'Control', 0, false)}
              
              <Box sx={{ display: 'flex', gap: 1, mt: 3, pt: 2, borderTop: '1px dashed #ccc' }}>
@@ -591,14 +608,13 @@ export default function SeguimientoView() {
         <DialogTitle sx={{ bgcolor: '#0288d1', color: 'white' }}>{modoEval} Evaluación de Conformidad</DialogTitle>
         <DialogContent sx={{ mt: 3, display: 'flex', flexDirection: 'column', gap: 3 }}>
           <Box sx={{ display: 'flex', gap: 2 }}>
-            <TextField label="ID Evaluación" value={formEval.id || ''} onChange={e => setFormEval({...formEval, id: e.target.value})} disabled={modoEval === 'Editar'} slotProps={{ input: { sx: { borderRadius: 0 } } }} />
+            <TextField label="ID Evaluación" value={formEval.codigo || ''} onChange={e => setFormEval({...formEval, codigo: e.target.value})} disabled={modoEval === 'Editar'} slotProps={{ input: { sx: { borderRadius: 0 } } }} />
             <TextField label="Estado (Autocalculado)" fullWidth value={formEval.estadoAuditoria || 'Pendiente de Revisión'} disabled slotProps={{ input: { sx: { borderRadius: 0, fontWeight: 'bold' } } }} />
           </Box>
           <TextField label="Alcance a Evaluar" fullWidth multiline rows={2} value={formEval.reglaEvaluar || ''} onChange={e => setFormEval({...formEval, reglaEvaluar: e.target.value})} slotProps={{ input: { sx: { borderRadius: 0 } } }} />
           
           <Divider />
           <Box sx={{ bgcolor: 'rgba(0,0,0,0.02)', p: 2, border: '1px solid #e0e0e0', minHeight: 200 }}>
-             {/* RENDER EN MODO EDICIÓN PARA EL MODAL */}
              {formEval.hitosComprobables && renderArbolHitos(formEval.hitosComprobables, 'Evaluacion', 0, false)}
              
              <Box sx={{ display: 'flex', gap: 1, mt: 3, pt: 2, borderTop: '1px dashed #ccc' }}>
@@ -687,7 +703,7 @@ export default function SeguimientoView() {
       <Drawer anchor="right" open={drawerAbierto} onClose={() => setDrawerAbierto(false)} sx={{ '& .MuiDrawer-paper': { width: { xs: '100%', sm: 600 }, maxWidth: '100%' } }}>
         <Box sx={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', bgcolor: '#101F33', color: 'white' }}>
           <Box sx={{ p: 4, pb: 0 }}>
-            <Typography variant="h5" sx={{ mb: 1, fontWeight: 'bold' }}>Auditoría Forense: {controlSel ? controlSel.id : evalSel?.id}</Typography>
+            <Typography variant="h5" sx={{ mb: 1, fontWeight: 'bold' }}>Auditoría Forense: {controlSel ? controlSel.codigo : evalSel?.codigo}</Typography>
             <Typography variant="body2" sx={{ mb: 3, color: 'rgba(255,255,255,0.7)' }}>{controlSel ? controlSel.descripcion : evalSel?.reglaEvaluar}</Typography>
             
             <Tabs value={tabHistorial} onChange={(_e, v) => setTabHistorial(v)} textColor="inherit" indicatorColor="primary" sx={{ borderBottom: '1px solid rgba(255,255,255,0.2)' }}>
@@ -732,9 +748,9 @@ export default function SeguimientoView() {
               <TableHead><TableRow><TableCell>Aplicar</TableCell><TableCell>ID</TableCell><TableCell>Cambio</TableCell><TableCell align="center">Diff</TableCell></TableRow></TableHead>
               <TableBody>
                 {analisis.map(cambio => (
-                  <TableRow key={cambio.id}>
-                    <TableCell><Checkbox checked={cambio.seleccionado} onChange={() => setAnalisis(prev => prev.map(a => a.id === cambio.id ? { ...a, seleccionado: !a.seleccionado } : a))} disabled={cambio.tipo === 'Igual'} /></TableCell>
-                    <TableCell><strong>{cambio.id}</strong></TableCell>
+                  <TableRow key={cambio.codigo}>
+                    <TableCell><Checkbox checked={cambio.seleccionado} onChange={() => setAnalisis(prev => prev.map(a => a.codigo === cambio.codigo ? { ...a, seleccionado: !a.seleccionado } : a))} disabled={cambio.tipo === 'Igual'} /></TableCell>
+                    <TableCell><strong>{cambio.codigo}</strong></TableCell>
                     <TableCell><Chip label={cambio.tipo} size="small" variant={cambio.tipo === 'Igual' ? 'outlined' : 'filled'} sx={{ borderRadius: 0 }}/></TableCell>
                     <TableCell align="center">
                       {cambio.tipo === 'Modificado' && <IconButton color="info" size="small" onClick={() => setCambioDetalleEnVista(cambio)} sx={{ borderRadius: 0 }}><CompareArrowsIcon /></IconButton>}

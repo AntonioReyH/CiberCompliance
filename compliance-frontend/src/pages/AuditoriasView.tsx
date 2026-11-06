@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { 
   Box, Paper, Typography, Table, TableBody, TableCell, TableContainer, 
   TableHead, TableRow, Chip, TextField, InputAdornment, Button,
@@ -11,29 +11,45 @@ import DateRangeIcon from '@mui/icons-material/DateRange';
 
 export default function AuditoriasView() {
   const [searchTerm, setSearchTerm] = useState('');
+  const [mockLogs, setMockLogs] = useState<any[]>([]);
   
   // ESTADOS DEL MODAL DE EXPORTACIÓN
   const [modalExportAbierto, setModalExportAbierto] = useState(false);
   const [moduloExportar, setModuloExportar] = useState('Todos');
-  const [periodoExportar, setPeriodoExportar] = useState('Todos'); // NUEVO: Filtro de tiempo
+  const [periodoExportar, setPeriodoExportar] = useState('Todos');
 
-  const mockLogs = [
-    { id: 1042, timestamp: '2026-09-24 14:10:05', usuario: 'Admin_Sistema', modulo: 'Controles DOC', accion: 'Evaluación actualizada a: Implementado en DOC-001' },
-    { id: 1041, timestamp: '2026-09-24 13:45:12', usuario: 'SIEM_Auto', modulo: 'Incidentes', accion: 'Nuevo incidente detectado: INC-2026-001' },
-    { id: 1040, timestamp: '2026-09-24 09:00:00', usuario: 'María González', modulo: 'Autenticación', accion: 'Inicio de sesión exitoso (MFA Validado)' }
-  ];
+  // --- CONEXIÓN API LOGS ---
+  const fetchLogsForense = async () => {
+    try {
+      const res = await fetch('http://localhost:3001/logs');
+      if (res.ok) {
+        const data = await res.json();
+        const mapped = data.map((log: any) => ({
+          id: log.id,
+          timestamp: new Date(log.timestamp).toLocaleString('es-CL'),
+          usuario: log.usuario ? log.usuario.nombre : 'Sistema / Anónimo',
+          modulo: log.entidadTipo || 'General',
+          accion: log.accion + (log.notaContexto ? ` (Nota: ${log.notaContexto})` : '')
+        }));
+        setMockLogs(mapped);
+      }
+    } catch (e) {
+      console.error("Error al cargar el registro inmutable:", e);
+    }
+  };
+
+  useEffect(() => {
+    fetchLogsForense();
+  }, []);
 
   // OBTENER LISTA DE MÓDULOS ÚNICOS PARA EL FILTRO DEL SELECTOR
   const modulosDisponibles = ['Todos', ...Array.from(new Set(mockLogs.map(log => log.modulo)))];
 
   // FUNCIÓN PARA GENERAR Y DESCARGAR EL CSV FILTRADO
   const exportarCSV = () => {
-    // 1. Filtrar los logs según módulo y período temporal
     const logsFiltrados = mockLogs.filter(log => {
-      // Filtro por módulo
       const matchModulo = moduloExportar === 'Todos' || log.modulo === moduloExportar;
 
-      // Filtro por período
       let matchPeriodo = true;
       if (periodoExportar !== 'Todos') {
         const logDate = new Date(log.timestamp);
@@ -53,25 +69,21 @@ export default function AuditoriasView() {
       return;
     }
 
-    // 2. Preparar cabeceras y estructura de filas
     const cabeceras = ['ID Log', 'Timestamp', 'Usuario', 'Módulo', 'Acción'];
     const filas = logsFiltrados.map(log => [
       log.id,
       `"${log.timestamp}"`,
       `"${log.usuario}"`,
       `"${log.modulo}"`,
-      `"${log.accion.replace(/"/g, '""')}"` // Escapamos las comillas dobles
+      `"${log.accion.replace(/"/g, '""')}"`
     ]);
 
-    // 3. Crear el contenido en texto plano separando por comas
     const contenidoCSV = [cabeceras.join(','), ...filas.map(f => f.join(','))].join('\n');
 
-    // 4. Crear el archivo (Blob) y forzar la descarga en el navegador
     const blob = new Blob([contenidoCSV], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     
-    // Nombre de archivo descriptivo
     const sufijoModulo = moduloExportar === 'Todos' ? 'completo' : moduloExportar.toLowerCase().replace(' ', '_');
     link.setAttribute('download', `auditoria_${sufijoModulo}_${periodoExportar}_${new Date().getTime()}.csv`);
     
@@ -80,11 +92,9 @@ export default function AuditoriasView() {
     link.click();
     document.body.removeChild(link);
 
-    // Cerrar el modal
     setModalExportAbierto(false);
   };
 
-  // FILTRO DE BÚSQUEDA RÁPIDA EN LA TABLA VISUAL
   const logsVisibles = mockLogs.filter(log => 
     log.accion.toLowerCase().includes(searchTerm.toLowerCase()) || 
     log.usuario.toLowerCase().includes(searchTerm.toLowerCase()) || 

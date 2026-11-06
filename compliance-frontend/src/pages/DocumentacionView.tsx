@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { 
   Box, Paper, Typography, Table, TableBody, TableCell, TableContainer, 
   TableHead, TableRow, Chip, IconButton, Tooltip, TextField, 
@@ -26,44 +26,60 @@ const obtenerFechaFormateada = () => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 };
 
-interface ArchivoPDF { id: string; nombre: string; fechaSubida: string; eliminado: boolean; }
+// INTERFACES ALINEADAS A PRISMA
+interface ArchivoPDF { id: number; codigo: string; nombre: string; fechaSubida: string; eliminado: boolean; }
 interface LogItem { fecha: string; usuario: string; accion: string; notaContexto?: string; archivoVinculado?: string; }
-interface Nota { id: string; texto: string; fecha: string; autor: string; }
+interface Nota { id: number; codigo: string; texto: string; fecha: string; autor: string; }
 
 interface FuenteNormativa {
-  id: string; titulo: string; descripcion?: string; 
+  id: number; 
+  codigo: string; 
+  titulo: string; 
+  descripcion?: string; 
   tipo: 'Ley Oficial' | 'Norma Interna';
-  leySectorialVinculada?: string; estado: string; versionActual: string;
+  leySectorialVinculada?: string; 
+  estado: string; 
+  versionActual: string;
   archivos: ArchivoPDF[]; 
-  logs: LogItem[]; notas: Nota[]; activa: boolean; 
+  logs: LogItem[]; 
+  notas: Nota[]; 
+  isActive: boolean; 
 }
 
 type TipoCambio = 'Nuevo' | 'Eliminado' | 'Modificado' | 'Igual';
-interface AnalisisCambio { id: string; tipo: TipoCambio; remoto: any | null; local: FuenteNormativa | null; seleccionado: boolean; }
-
-const MOCK_FUENTES: FuenteNormativa[] = [
-  {
-    id: 'Ley 21.663', titulo: 'Ley Marco de Ciberseguridad', descripcion: 'Ley que establece la institucionalidad de ciberseguridad.',
-    tipo: 'Ley Oficial', leySectorialVinculada: 'Ley 19.799 (Firma Electrónica)', estado: 'Vigente', versionActual: '1.2',
-    archivos: [{ id: 'A1', nombre: 'Ley_21663_v1.2.pdf', fechaSubida: '2026-10-01', eliminado: false }],
-    logs: [{ fecha: '2026-10-01 09:00', usuario: 'Admin_Sistema', accion: 'Actualización de versión oficial a v1.2', notaContexto: 'Sync automático' }],
-    notas: [{ id: 'N-001', texto: 'Revisar implicancias del Artículo 4.', fecha: '2026-10-01 10:15', autor: 'Fiscalía_Interna' }], activa: true
-  },
-  {
-    id: 'POL-INT-001', titulo: 'Política de Uso de Dispositivos (BYOD)', descripcion: 'Reglamento corporativo.',
-    tipo: 'Norma Interna', estado: 'Vigente', versionActual: '1.0', 
-    archivos: [
-      { id: 'A2', nombre: 'Politica_BYOD_v1.pdf', fechaSubida: '2026-09-15', eliminado: false },
-      { id: 'A3', nombre: 'Manual_Instalacion_MDM.pdf', fechaSubida: '2026-09-16', eliminado: false }
-    ],
-    logs: [{ fecha: '2026-09-15 11:30', usuario: 'Comité_Seguridad', accion: 'Creación de política interna y documentos adjuntos.' }], notas: [], activa: true
-  }
-];
+interface AnalisisCambio { codigo: string; tipo: TipoCambio; remoto: any | null; local: FuenteNormativa | null; seleccionado: boolean; }
 
 export default function DocumentacionView() {
   const [tabActual, setTabActual] = useState(0);
   const [searchTerm, setSearchTerm] = useState('');
-  const [fuentes, setFuentes] = useState<FuenteNormativa[]>(MOCK_FUENTES);
+  const [fuentes, setFuentes] = useState<FuenteNormativa[]>([]);
+  
+  // --- CONEXIÓN API ---
+  const fetchFuentes = async () => {
+    try {
+      const res = await fetch('http://localhost:3001/documentacion');
+      if (res.ok) {
+        const data = await res.json();
+        const mapped = data.map((item: any) => ({
+          ...item,
+          notas: item.comentarios?.map((c: any) => ({
+            id: c.id, codigo: c.codigo, texto: c.texto, fecha: new Date(c.fecha).toLocaleString('es-CL'), autor: 'Admin_Sistema'
+          })) || [],
+          archivos: item.archivos?.map((a: any) => ({
+            id: a.id, codigo: a.codigo, nombre: a.nombre, fechaSubida: new Date(a.fechaSubida).toLocaleDateString(), eliminado: a.isArchived
+          })) || [],
+          logs: [] 
+        }));
+        setFuentes(mapped);
+      }
+    } catch (e) {
+      console.error("Error al cargar documentación:", e);
+    }
+  };
+
+  useEffect(() => {
+    fetchFuentes();
+  }, []);
   
   const [drawerAbierto, setDrawerAbierto] = useState(false);
   const [normaSel, setNormaSel] = useState<FuenteNormativa | null>(null);
@@ -80,6 +96,7 @@ export default function DocumentacionView() {
   const [modalNotasAbierto, setModalNotasAbierto] = useState(false);
   const [normaParaNotas, setNormaParaNotas] = useState<FuenteNormativa | null>(null);
   const [nuevaNotaTexto, setNuevaNotaTexto] = useState('');
+  
   const [modalSyncAbierto, setModalSyncAbierto] = useState(false);
   const [analisis, setAnalisis] = useState<AnalisisCambio[]>([]);
   const [sincronizando, setSincronizando] = useState(false);
@@ -95,19 +112,19 @@ export default function DocumentacionView() {
       const datosRemotos: any[] = await resLeyes.json();
 
       const nuevosAnalisis: AnalisisCambio[] = [];
-      const idsProcesados = new Set<string>();
+      const codigosProcesados = new Set<string>();
 
       datosRemotos.forEach(remoto => {
-        idsProcesados.add(remoto.id);
-        const local = fuentes.find(n => n.id === remoto.id && n.tipo === 'Ley Oficial');
-        if (!local) nuevosAnalisis.push({ id: remoto.id, tipo: 'Nuevo', remoto, local: null, seleccionado: true });
+        codigosProcesados.add(remoto.id);
+        const local = fuentes.find(n => n.codigo === remoto.id && n.tipo === 'Ley Oficial');
+        if (!local) nuevosAnalisis.push({ codigo: remoto.id, tipo: 'Nuevo', remoto, local: null, seleccionado: true });
         else {
           const esIgual = local.titulo === remoto.titulo && local.estado === remoto.estado && local.descripcion === remoto.descripcion;
-          nuevosAnalisis.push({ id: remoto.id, tipo: esIgual ? 'Igual' : 'Modificado', remoto, local, seleccionado: !esIgual });
+          nuevosAnalisis.push({ codigo: remoto.id, tipo: esIgual ? 'Igual' : 'Modificado', remoto, local, seleccionado: !esIgual });
         }
       });
       fuentes.forEach(local => {
-        if (local.tipo === 'Ley Oficial' && !idsProcesados.has(local.id)) nuevosAnalisis.push({ id: local.id, tipo: 'Eliminado', remoto: null, local, seleccionado: false });
+        if (local.tipo === 'Ley Oficial' && !codigosProcesados.has(local.codigo)) nuevosAnalisis.push({ codigo: local.codigo, tipo: 'Eliminado', remoto: null, local, seleccionado: false });
       });
       setAnalisis(nuevosAnalisis);
     } catch (err) { alert("Error conectando con el repositorio oficial."); setModalSyncAbierto(false); } finally { setSincronizando(false); }
@@ -119,18 +136,18 @@ export default function DocumentacionView() {
 
     analisis.filter(a => a.seleccionado).forEach(cambio => {
       if (cambio.tipo === 'Nuevo' && cambio.remoto) {
-        nuevasFuentes.push({ ...cambio.remoto, tipo: 'Ley Oficial', activa: true, versionActual: '1.0', notas: [], archivos: [], logs: [{ fecha: fechaLog, usuario: 'Sistema_Sync', accion: 'Ley importada desde repositorio oficial.' }] });
+        nuevasFuentes.push({ ...cambio.remoto, id: Date.now(), codigo: cambio.codigo, tipo: 'Ley Oficial', isActive: true, versionActual: '1.0', notas: [], archivos: [], logs: [{ fecha: fechaLog, usuario: 'Sistema_Sync', accion: 'Ley importada desde repositorio oficial.' }] });
       } else if (cambio.tipo === 'Modificado' && cambio.remoto) {
-        nuevasFuentes = nuevasFuentes.map(f => f.id === cambio.id ? { ...f, ...cambio.remoto, versionActual: (parseFloat(f.versionActual) + 0.1).toFixed(1), logs: [{ fecha: fechaLog, usuario: 'Sistema_Sync', accion: `Actualización oficial sincronizada a v${(parseFloat(f.versionActual) + 0.1).toFixed(1)}.` }, ...f.logs] } : f);
+        nuevasFuentes = nuevasFuentes.map(f => f.codigo === cambio.codigo ? { ...f, ...cambio.remoto, versionActual: (parseFloat(f.versionActual) + 0.1).toFixed(1), logs: [{ fecha: fechaLog, usuario: 'Sistema_Sync', accion: `Actualización oficial sincronizada a v${(parseFloat(f.versionActual) + 0.1).toFixed(1)}.` }, ...f.logs] } : f);
       } else if (cambio.tipo === 'Eliminado') {
-        nuevasFuentes = nuevasFuentes.map(f => f.id === cambio.id ? { ...f, estado: 'Derogada', logs: [{ fecha: fechaLog, usuario: 'Sistema_Sync', accion: 'Ley derogada o eliminada del repositorio oficial.' }, ...f.logs] } : f);
+        nuevasFuentes = nuevasFuentes.map(f => f.codigo === cambio.codigo ? { ...f, estado: 'Derogada', logs: [{ fecha: fechaLog, usuario: 'Sistema_Sync', accion: 'Ley derogada o eliminada del repositorio oficial.' }, ...f.logs] } : f);
       }
     });
     setFuentes(nuevasFuentes); setModalSyncAbierto(false);
   };
 
   const abrirCreacion = () => {
-    const nueva = { id: `INT-${Math.floor(Math.random() * 1000)}`, titulo: '', descripcion: '', tipo: 'Norma Interna', estado: 'Vigente', versionActual: '1.0', archivos: [], logs: [], notas: [], activa: true } as FuenteNormativa;
+    const nueva = { id: 0, codigo: `INT-${Math.floor(Math.random() * 1000)}`, titulo: '', descripcion: '', tipo: 'Norma Interna', estado: 'Vigente', versionActual: '1.0', archivos: [], logs: [], notas: [], isActive: true } as FuenteNormativa;
     setModoModal('Crear'); setFormFuente(nueva); setModalAbierto(true);
   };
   
@@ -143,14 +160,14 @@ export default function DocumentacionView() {
   const simularAñadirDocumento = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
       const nombreArchivo = e.target.files[0].name;
-      const nuevoArch: ArchivoPDF = { id: `A-${Math.floor(Math.random()*10000)}`, nombre: nombreArchivo, fechaSubida: obtenerFechaFormateada(), eliminado: false };
+      const nuevoArch: ArchivoPDF = { id: Date.now(), codigo: `A-${Math.floor(Math.random()*10000)}`, nombre: nombreArchivo, fechaSubida: obtenerFechaFormateada(), eliminado: false };
       
       setFormFuente({ ...formFuente, archivos: [...(formFuente.archivos || []), nuevoArch] });
       setAccionesArchivosTemporales([...accionesArchivosTemporales, { fecha: obtenerFechaFormateada(), usuario: 'Admin_Sistema', accion: `Se adjuntó el documento nuevo: '${nombreArchivo}'.`, archivoVinculado: nombreArchivo }]);
     }
   };
 
-  const toggleEliminadoLogicoArchivo = (idArchivo: string, nombre: string, restaurar: boolean = false) => {
+  const toggleEliminadoLogicoArchivo = (idArchivo: number, nombre: string, restaurar: boolean = false) => {
     setFormFuente({ 
       ...formFuente, 
       archivos: formFuente.archivos?.map(a => a.id === idArchivo ? { ...a, eliminado: !restaurar } : a) 
@@ -164,27 +181,34 @@ export default function DocumentacionView() {
 
   const preGuardarFuente = () => { setNotaContexto(''); setModalLogAbierto(true); };
 
-  const confirmarGuardado = () => {
-    const fechaAct = obtenerFechaFormateada();
-    let accionGeneral = modoModal === 'Crear' ? `Creación de Norma Interna '${formFuente.id}'.` : `Edición general del registro '${formFuente.id}'.`;
+  const confirmarGuardado = async () => {
+    const fuenteFinal = { ...formFuente };
 
-    const logPrincipal: LogItem = { fecha: fechaAct, usuario: 'Admin_Sistema', accion: accionGeneral, notaContexto: notaContexto || 'Sin nota de contexto' };
-    const logsCompletos = [logPrincipal, ...accionesArchivosTemporales];
-
-    if (modoModal === 'Crear') {
-      setFuentes([{ ...formFuente, logs: logsCompletos } as FuenteNormativa, ...fuentes]);
-    } else {
-      const nuevaVersion = (parseFloat(formFuente.versionActual || '1.0') + 0.1).toFixed(1);
-      setFuentes(prev => prev.map(f => f.id === formFuente.id ? { 
-        ...formFuente, versionActual: nuevaVersion, logs: [...logsCompletos, ...f.logs] 
-      } as FuenteNormativa : f));
+    try {
+      const url = modoModal === 'Crear' ? 'http://localhost:3001/documentacion' : `http://localhost:3001/documentacion/${formFuente.id}`;
+      const method = modoModal === 'Crear' ? 'POST' : 'PATCH';
+      await fetch(url, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(fuenteFinal)
+      });
+      fetchFuentes();
+    } catch (e) { 
+      console.error("Error guardando documento", e); 
     }
-    setModalLogAbierto(false); setModalAbierto(false);
+
+    setModalLogAbierto(false); 
+    setModalAbierto(false);
   };
 
-  const eliminarFuenteTotal = (id: string) => {
+  const eliminarFuenteTotal = async (id: number) => {
     if(confirm('¿Eliminar registro interno? (Auditoría retendrá el log y los archivos)')) {
-      setFuentes(prev => prev.map(f => f.id === id ? { ...f, activa: false, logs: [{ fecha: obtenerFechaFormateada(), usuario: 'Admin_Sistema', accion: 'Borrado lógico del registro interno de la biblioteca.' }, ...f.logs] } : f));
+      try {
+        await fetch(`http://localhost:3001/documentacion/${id}`, { method: 'DELETE' });
+        fetchFuentes();
+      } catch (e) { 
+        console.error("Error al eliminar", e); 
+      }
     }
   };
 
@@ -192,21 +216,21 @@ export default function DocumentacionView() {
   const guardarNota = () => {
     if (!nuevaNotaTexto.trim() || !normaParaNotas) return;
     const fechaAct = obtenerFechaFormateada();
-    const nuevaNota: Nota = { id: `N-${Math.floor(Math.random() * 10000)}`, texto: nuevaNotaTexto, fecha: fechaAct, autor: 'Admin_Sistema' };
+    const nuevaNota: Nota = { id: Date.now(), codigo: `N-${Math.floor(Math.random() * 10000)}`, texto: nuevaNotaTexto, fecha: fechaAct, autor: 'Admin_Sistema' };
     setFuentes(prev => prev.map(f => f.id === normaParaNotas.id ? { ...f, notas: [...f.notas, nuevaNota], logs: [{ fecha: fechaAct, usuario: 'Admin_Sistema', accion: 'Se añadió una nota / comentario al registro.' }, ...f.logs] } : f));
     setNormaParaNotas(prev => prev ? { ...prev, notas: [...prev.notas, nuevaNota] } : prev);
     setNuevaNotaTexto('');
   };
-  const eliminarNota = (notaId: string) => {
+  const eliminarNota = (notaId: number) => {
     if(!normaParaNotas) return;
     if(confirm('¿Eliminar este comentario?')) {
-      setFuentes(prev => prev.map(f => f.id === normaParaNotas.id ? { ...f, notas: f.notas.filter(n => n.id !== notaId), logs: [{ fecha: obtenerFechaFormateada(), usuario: 'Admin_Sistema', accion: `Se eliminó un comentario interno [${notaId}].` }, ...f.logs] } : f));
+      setFuentes(prev => prev.map(f => f.id === normaParaNotas.id ? { ...f, notas: f.notas.filter(n => n.id !== notaId), logs: [{ fecha: obtenerFechaFormateada(), usuario: 'Admin_Sistema', accion: `Se eliminó un comentario interno.` }, ...f.logs] } : f));
       setNormaParaNotas(prev => prev ? { ...prev, notas: prev.notas.filter(n => n.id !== notaId) } : prev);
     }
   };
 
   const getColorCambio = (tipo: TipoCambio) => { switch(tipo){ case 'Nuevo': return 'success'; case 'Eliminado': return 'error'; case 'Modificado': return 'warning'; default: return 'default'; } };
-  const fuentesFiltradas = fuentes.filter(f => f.activa && (f.tipo === (tabActual === 0 ? 'Ley Oficial' : 'Norma Interna')) && (f.titulo.toLowerCase().includes(searchTerm.toLowerCase()) || f.id.toLowerCase().includes(searchTerm.toLowerCase())));
+  const fuentesFiltradas = fuentes.filter(f => f.isActive && (f.tipo === (tabActual === 0 ? 'Ley Oficial' : 'Norma Interna')) && (f.titulo.toLowerCase().includes(searchTerm.toLowerCase()) || f.codigo.toLowerCase().includes(searchTerm.toLowerCase())));
 
   return (
     <Box sx={{ width: '100%', height: '100vh', display: 'flex', flexDirection: 'column' }}>
@@ -249,7 +273,7 @@ export default function DocumentacionView() {
                   return (
                     <TableRow key={norma.id}>
                       <TableCell>
-                        <Typography variant="body2" sx={{ fontWeight: 'bold' }}>{norma.id}</Typography>
+                        <Typography variant="body2" sx={{ fontWeight: 'bold' }}>{norma.codigo}</Typography>
                         <Chip label={`v${norma.versionActual}`} size="small" variant="outlined" sx={{ borderRadius: 0, mt: 0.5 }} />
                       </TableCell>
                       <TableCell>
@@ -286,7 +310,7 @@ export default function DocumentacionView() {
         <DialogTitle sx={{ bgcolor: '#101F33', color: 'white' }}>{modoModal} {formFuente.tipo}</DialogTitle>
         <DialogContent sx={{ mt: 3, display: 'flex', flexDirection: 'column', gap: 3 }}>
           <Box sx={{ display: 'flex', gap: 2 }}>
-            <TextField label="ID" value={formFuente.id || ''} onChange={e => setFormFuente({...formFuente, id: e.target.value})} disabled={modoModal === 'Editar'} slotProps={{ input: { sx: { borderRadius: 0 } } }} />
+            <TextField label="ID" value={formFuente.codigo || ''} onChange={e => setFormFuente({...formFuente, codigo: e.target.value})} disabled={modoModal === 'Editar'} slotProps={{ input: { sx: { borderRadius: 0 } } }} />
             <TextField select label="Estado" fullWidth value={formFuente.estado || 'Vigente'} onChange={e => setFormFuente({...formFuente, estado: e.target.value})} slotProps={{ input: { sx: { borderRadius: 0 } } }}>
               {['Vigente', 'En Revisión', 'Derogada', 'Borrador'].map(est => <MenuItem key={est} value={est}>{est}</MenuItem>)}
             </TextField>
@@ -331,7 +355,6 @@ export default function DocumentacionView() {
         </DialogActions>
       </Dialog>
 
-      {/* MODAL CONTEXTO (LOG DE AUDITORÍA) */}
       <Dialog open={modalLogAbierto} onClose={() => setModalLogAbierto(false)} maxWidth="sm" fullWidth sx={{ '& .MuiDialog-paper': { borderRadius: 0 } }}>
         <DialogTitle sx={{ bgcolor: 'warning.main', color: 'white', display: 'flex', alignItems: 'center', gap: 1 }}>
           <HistoryIcon /> Añadir Contexto del Cambio
@@ -346,9 +369,8 @@ export default function DocumentacionView() {
         </DialogActions>
       </Dialog>
 
-      {/* MODAL NOTAS (UNIVERSAL) */}
       <Dialog open={modalNotasAbierto} onClose={() => setModalNotasAbierto(false)} maxWidth="sm" fullWidth sx={{ '& .MuiDialog-paper': { borderRadius: 0 } }}>
-        <DialogTitle sx={{ bgcolor: '#0288d1', color: 'white' }}>Comentarios y Anotaciones: {normaParaNotas?.id}</DialogTitle>
+        <DialogTitle sx={{ bgcolor: '#0288d1', color: 'white' }}>Comentarios y Anotaciones: {normaParaNotas?.codigo}</DialogTitle>
         <DialogContent sx={{ mt: 2, display: 'flex', flexDirection: 'column', gap: 2 }}>
           <List sx={{ bgcolor: 'rgba(0,0,0,0.02)', border: '1px solid #e0e0e0', borderRadius: 0, p: 0, maxHeight: 300, overflowY: 'auto' }}>
             {normaParaNotas?.notas.length === 0 ? <Typography variant="body2" color="text.secondary" sx={{ p: 3, textAlign: 'center' }}>Sin comentarios.</Typography> : (
@@ -368,22 +390,19 @@ export default function DocumentacionView() {
         <DialogActions sx={{ p: 3 }}><Button onClick={() => setModalNotasAbierto(false)} color="inherit" sx={{ borderRadius: 0 }}>Cerrar</Button></DialogActions>
       </Dialog>
 
-      {/* DRAWER TRAZABILIDAD (LADO A LADO) */}
       <Drawer anchor="right" open={drawerAbierto} onClose={() => setDrawerAbierto(false)} sx={{ '& .MuiDrawer-paper': { width: { xs: '100%', md: '80vw' }, maxWidth: '100%' } }}>
         <Box sx={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column' }}>
           
           <Box sx={{ p: 3, bgcolor: '#101F33', color: 'white', display: 'flex', alignItems: 'center', gap: 2 }}>
             <HistoryIcon fontSize="large" />
             <Box>
-              <Typography variant="h5" sx={{ fontWeight: 'bold' }}>Trazabilidad Forense: {normaSel?.id}</Typography>
+              <Typography variant="h5" sx={{ fontWeight: 'bold' }}>Trazabilidad Forense: {normaSel?.codigo}</Typography>
               <Typography variant="body2">{normaSel?.titulo}</Typography>
             </Box>
           </Box>
 
           <Box sx={{ flexGrow: 1, p: 4, bgcolor: '#f4f6f8', overflowY: 'auto' }}>
             <Grid container spacing={4}>
-              
-              {/* COLUMNA 1: GESTOR DE ARCHIVOS Y VERSIONES */}
               <Grid size={{ xs: 12, md: 5 }}>
                 <Paper elevation={0} sx={{ p: 3, border: '1px solid #e0e0e0', borderRadius: 0 }}>
                   <Typography variant="h6" color="primary.main" sx={{ mb: 2, display: 'flex', alignItems: 'center', gap: 1 }}>
@@ -417,7 +436,6 @@ export default function DocumentacionView() {
                 </Paper>
               </Grid>
 
-              {/* COLUMNA 2: LOG DE ACCIONES INMUTABLE */}
               <Grid size={{ xs: 12, md: 7 }}>
                 <Paper elevation={0} sx={{ p: 3, border: '1px solid #e0e0e0', borderRadius: 0, bgcolor: '#1a2634', color: 'white', minHeight: '100%' }}>
                   <Typography variant="h6" sx={{ mb: 2, display: 'flex', alignItems: 'center', gap: 1, color: '#4fc3f7' }}>
@@ -429,29 +447,15 @@ export default function DocumentacionView() {
                     {normaSel?.logs.map((log, idx) => (
                       <ListItem key={idx} sx={{ px: 0, pb: 3, borderBottom: '1px solid rgba(255,255,255,0.05)', flexDirection: 'column', alignItems: 'flex-start' }}>
                         <ListItemText 
-                          primary={
-                            <Typography variant="body1" sx={{ fontWeight: 'bold', color: 'white', wordBreak: 'break-word', mb: 0.5 }}>
-                              {log.accion}
-                            </Typography>
-                          } 
-                          secondary={
-                            <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.5)', display: 'block' }}>
-                              {log.fecha} — Autor: {log.usuario}
-                            </Typography>
-                          } 
+                          primary={<Typography variant="body1" sx={{ fontWeight: 'bold', color: 'white', wordBreak: 'break-word', mb: 0.5 }}>{log.accion}</Typography>} 
+                          secondary={<Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.5)', display: 'block' }}>{log.fecha} — Autor: {log.usuario}</Typography>} 
                         />
-                        {/* BOTÓN FALSO DE VÍNCULO A ARCHIVO */}
                         {log.archivoVinculado && (
-                          <Button size="small" variant="contained" color="info" startIcon={<PictureAsPdfIcon />} sx={{ mt: 1, borderRadius: 0, textTransform: 'none', py: 0, fontSize: '0.75rem' }}>
-                            Ver: {log.archivoVinculado}
-                          </Button>
+                          <Button size="small" variant="contained" color="info" startIcon={<PictureAsPdfIcon />} sx={{ mt: 1, borderRadius: 0, textTransform: 'none', py: 0, fontSize: '0.75rem' }}>Ver: {log.archivoVinculado}</Button>
                         )}
-                        {/* NOTA DE CONTEXTO */}
                         {log.notaContexto && (
                           <Box sx={{ mt: 1.5, p: 1.5, bgcolor: 'rgba(0,0,0,0.3)', borderLeft: '3px solid #ff9800', width: '100%' }}>
-                            <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.8)', fontStyle: 'italic' }}>
-                              " {log.notaContexto} "
-                            </Typography>
+                            <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.8)', fontStyle: 'italic' }}>" {log.notaContexto} "</Typography>
                           </Box>
                         )}
                       </ListItem>
@@ -459,13 +463,11 @@ export default function DocumentacionView() {
                   </List>
                 </Paper>
               </Grid>
-
             </Grid>
           </Box>
         </Box>
       </Drawer>
 
-      {/* MODAL DE SINCRONIZACIÓN LEYES Y DIFF */}
       <Dialog open={modalSyncAbierto} onClose={() => setModalSyncAbierto(false)} maxWidth="md" fullWidth sx={{ '& .MuiDialog-paper': { borderRadius: 0 } }}>
         <DialogTitle sx={{ bgcolor: '#101F33', color: 'white', display: 'flex', alignItems: 'center', gap: 1 }}><SyncIcon /> Sincronizar Leyes Oficiales</DialogTitle>
         <DialogContent sx={{ mt: 2 }}>
@@ -474,9 +476,9 @@ export default function DocumentacionView() {
               <TableHead><TableRow><TableCell>Aplicar</TableCell><TableCell>ID</TableCell><TableCell>Cambio</TableCell><TableCell align="center">Diff</TableCell></TableRow></TableHead>
               <TableBody>
                 {analisis.map(cambio => (
-                  <TableRow key={cambio.id}>
-                    <TableCell><Checkbox checked={cambio.seleccionado} onChange={() => setAnalisis(prev => prev.map(a => a.id === cambio.id ? { ...a, seleccionado: !a.seleccionado } : a))} disabled={cambio.tipo === 'Igual'} /></TableCell>
-                    <TableCell><strong>{cambio.id}</strong></TableCell>
+                  <TableRow key={cambio.codigo}>
+                    <TableCell><Checkbox checked={cambio.seleccionado} onChange={() => setAnalisis(prev => prev.map(a => a.codigo === cambio.codigo ? { ...a, seleccionado: !a.seleccionado } : a))} disabled={cambio.tipo === 'Igual'} /></TableCell>
+                    <TableCell><strong>{cambio.codigo}</strong></TableCell>
                     <TableCell><Chip label={cambio.tipo} size="small" variant={cambio.tipo === 'Igual' ? 'outlined' : 'filled'} color={getColorCambio(cambio.tipo) as any} sx={{ borderRadius: 0 }}/></TableCell>
                     <TableCell align="center">
                       {(cambio.tipo === 'Modificado' || cambio.tipo === 'Eliminado') && <IconButton color="info" size="small" onClick={() => setCambioDetalleEnVista(cambio)} sx={{ borderRadius: 0 }}><CompareArrowsIcon /></IconButton>}

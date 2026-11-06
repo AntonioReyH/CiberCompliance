@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { 
   Box, Paper, Typography, Table, TableBody, TableCell, TableContainer, 
   TableHead, TableRow, Chip, IconButton, Tooltip, TextField, 
@@ -22,19 +22,26 @@ const obtenerFechaFormateada = () => {
 
 interface LogItem { fecha: string; usuario: string; accion: string; notaContexto?: string; }
 
-// NUEVO: Modelo de Policy
 interface PolicyAcceso {
-  id: string;
+  id: number;
+  codigo: string;
   nombre: string;
   descripcion: string;
   capacidades: string[];
 }
 
 interface Usuario {
-  id: string; nombre: string; email: string; policyId: string; mfa: boolean; estado: 'Activo' | 'Inactivo' | 'Bloqueado'; logs: LogItem[];
+  id: number; 
+  codigo: string; 
+  nombre: string; 
+  email: string; 
+  policyId: number; 
+  mfa: boolean; 
+  estado: 'Activo' | 'Inactivo' | 'Bloqueado'; 
+  logs: LogItem[];
+  isActive: boolean;
 }
 
-// CATÁLOGO OFICIAL DE CAPACIDADES DEL SISTEMA
 const CATALOGO_CAPACIDADES = [
   'LEYES_LEER', 'LEYES_EDITAR', 'NORMAS_LEER', 'NORMAS_EDITAR', 'NORMAS_APROBAR',
   'MATRIZ_LEER', 'MATRIZ_EJECUTAR', 'MATRIZ_VERIFICAR_4OJOS', 'MATRIZ_EDITAR_ARBOL',
@@ -43,97 +50,116 @@ const CATALOGO_CAPACIDADES = [
 ];
 
 const MOCK_POLICIES: PolicyAcceso[] = [
-  { id: 'POL-001', nombre: 'Super_Admin', descripcion: 'Acceso total a todos los módulos y aprobaciones.', capacidades: [...CATALOGO_CAPACIDADES] },
-  { id: 'POL-002', nombre: 'Auditor_SoloLectura', descripcion: 'Puede ver evidencias y logs, no puede editar nada.', capacidades: ['LEYES_LEER', 'NORMAS_LEER', 'MATRIZ_LEER', 'INCIDENTES_LEER', 'AUDITORIA_VER_LOGS'] },
-  { id: 'POL-003', nombre: 'Oficial_CSIRT', descripcion: 'Gestión completa de incidentes y matriz, sin permisos para aprobar leyes.', capacidades: ['MATRIZ_LEER', 'MATRIZ_EJECUTAR', 'INCIDENTES_LEER', 'INCIDENTES_MITIGAR', 'INCIDENTES_REPORTE_ANCI'] }
-];
-
-const MOCK_USUARIOS: Usuario[] = [
-  { id: 'USR-001', nombre: 'Admin_Sistema', email: 'admin@empresa.cl', policyId: 'POL-001', mfa: true, estado: 'Activo', logs: [{ fecha: '2026-09-01 10:00', usuario: 'Sistema', accion: 'Creación automática del SuperAdmin.', notaContexto: 'Setup inicial del monolito.' }] },
-  { id: 'USR-002', nombre: 'María González', email: 'mgonzalez@empresa.cl', policyId: 'POL-002', mfa: true, estado: 'Activo', logs: [{ fecha: '2026-10-02 11:30', usuario: 'Admin_Sistema', accion: 'Creación de usuario auditor.', notaContexto: 'Ingreso al equipo de compliance.' }] }
+  { id: 1, codigo: 'POL-001', nombre: 'Super_Admin', descripcion: 'Acceso total a todos los módulos y aprobaciones.', capacidades: [...CATALOGO_CAPACIDADES] }
 ];
 
 export default function UsuariosView() {
   const [tabActual, setTabActual] = useState(0);
   const [searchTerm, setSearchTerm] = useState('');
   
-  const [usuarios, setUsuarios] = useState<Usuario[]>(MOCK_USUARIOS);
+  const [usuarios, setUsuarios] = useState<Usuario[]>([]);
   const [policies, setPolicies] = useState<PolicyAcceso[]>(MOCK_POLICIES);
 
-  // ESTADOS MODAL USUARIO
+  // --- CONEXIÓN API ---
+  const fetchUsuarios = async () => {
+    try {
+      const res = await fetch('http://localhost:3001/usuarios');
+      if (res.ok) {
+        const data = await res.json();
+        const mapped = data.map((u: any) => ({
+          ...u,
+          policyId: u.policyId,
+          mfa: u.mfaActivo,
+          logs: [] 
+        }));
+        setUsuarios(mapped);
+      }
+    } catch (e) {
+      console.error("Error al cargar usuarios:", e);
+    }
+  };
+
+  useEffect(() => {
+    fetchUsuarios();
+  }, []);
+
   const [modalUsuarioAbierto, setModalUsuarioAbierto] = useState(false);
   const [modoUsuario, setModoUsuario] = useState<'Crear' | 'Editar'>('Crear');
   const [formUsuario, setFormUsuario] = useState<Partial<Usuario>>({});
   const [usuarioOriginal, setUsuarioOriginal] = useState<Partial<Usuario>>({});
 
-  // ESTADOS MODAL POLICY
   const [modalPolicyAbierto, setModalPolicyAbierto] = useState(false);
   const [modoPolicy, setModoPolicy] = useState<'Crear' | 'Editar'>('Crear');
   const [formPolicy, setFormPolicy] = useState<Partial<PolicyAcceso>>({});
 
-  // DRAWER Y LOGS
   const [modalLogAbierto, setModalLogAbierto] = useState(false);
   const [notaContexto, setNotaContexto] = useState('');
   const [drawerAbierto, setDrawerAbierto] = useState(false);
   const [usuarioSel, setUsuarioSel] = useState<Usuario | null>(null);
 
-  // --- LÓGICA DE USUARIOS ---
   const abrirCreacionUsuario = () => {
     setModoUsuario('Crear');
-    const nuevo = { id: `USR-${Math.floor(Math.random() * 1000).toString().padStart(3, '0')}`, nombre: '', email: '', policyId: policies[0]?.id || '', mfa: false, estado: 'Activo', permisos: [], logs: [] } as Usuario;
+    const nuevo = { id: 0, codigo: `USR-${Math.floor(Math.random() * 1000).toString().padStart(3, '0')}`, nombre: '', email: '', policyId: policies[0]?.id || 1, mfa: false, estado: 'Activo', logs: [], isActive: true } as Usuario;
     setFormUsuario(nuevo); setUsuarioOriginal(nuevo); setModalUsuarioAbierto(true);
   };
+  
   const abrirEdicionUsuario = (usr: Usuario) => { 
     setModoUsuario('Editar'); setFormUsuario(JSON.parse(JSON.stringify(usr))); setUsuarioOriginal(JSON.parse(JSON.stringify(usr))); setModalUsuarioAbierto(true); 
   };
 
-  const eliminarUsuarioTotalmente = (id: string, nombre: string) => {
-    if(confirm(`ATENCIÓN: ¿Está seguro que desea eliminar a '${nombre}' en su totalidad del sistema?`)) {
-      setUsuarios(prev => prev.filter(u => u.id !== id));
-      alert(`El usuario ${nombre} ha sido eliminado definitivamente de la base de datos.`);
+  const eliminarUsuarioTotalmente = async (id: number, nombre: string) => {
+    if(confirm(`ATENCIÓN: ¿Está seguro que desea eliminar a '${nombre}' del sistema?`)) {
+      try {
+        await fetch(`http://localhost:3001/usuarios/${id}`, { method: 'DELETE' });
+        fetchUsuarios();
+      } catch (e) {
+        console.error("Error al eliminar usuario", e);
+      }
     }
   };
 
   const preGuardarUsuario = () => { setNotaContexto(''); setModalLogAbierto(true); };
 
-  const confirmarGuardado = () => {
-    const fechaAct = obtenerFechaFormateada();
-    let accionDetallada = modoUsuario === 'Crear' ? `Creación de cuenta de usuario con Policy: [${formUsuario.policyId}].` : `Edición de perfil.`;
+  const confirmarGuardado = async () => {
+    const usuarioFinal = { ...formUsuario };
 
-    if (modoUsuario === 'Editar') {
-      let cambios = [];
-      if (formUsuario.estado !== usuarioOriginal.estado) cambios.push(`Estado cambió a [${formUsuario.estado}]`);
-      if (formUsuario.policyId !== usuarioOriginal.policyId) cambios.push(`Policy cambió a [${formUsuario.policyId}]`);
-      if (formUsuario.mfa !== usuarioOriginal.mfa) cambios.push(`MFA cambió a [${formUsuario.mfa ? 'Activo' : 'Inactivo'}]`);
-      if (cambios.length > 0) accionDetallada = cambios.join('. ') + '.';
+    try {
+      const url = modoUsuario === 'Crear' ? 'http://localhost:3001/usuarios' : `http://localhost:3001/usuarios/${formUsuario.id}`;
+      const method = modoUsuario === 'Crear' ? 'POST' : 'PATCH';
+      await fetch(url, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(usuarioFinal)
+      });
+      fetchUsuarios();
+    } catch (e) {
+      console.error("Error al guardar usuario en BD", e);
     }
 
-    const logCompleto: LogItem = { fecha: fechaAct, usuario: 'Admin_Sistema', accion: accionDetallada, notaContexto: notaContexto || 'Sin nota de contexto' };
-
-    if (modoUsuario === 'Crear') setUsuarios([{ ...formUsuario, logs: [logCompleto] } as Usuario, ...usuarios]);
-    else setUsuarios(prev => prev.map(u => u.id === formUsuario.id ? { ...formUsuario, logs: [logCompleto, ...u.logs] } as Usuario : u));
-    
-    setModalLogAbierto(false); setModalUsuarioAbierto(false);
+    setModalLogAbierto(false); 
+    setModalUsuarioAbierto(false);
   };
 
-  // --- LÓGICA DE POLICIES ---
   const abrirCreacionPolicy = () => {
-    setModoPolicy('Crear'); setFormPolicy({ id: `POL-${Math.floor(Math.random()*1000)}`, nombre: '', descripcion: '', capacidades: [] }); setModalPolicyAbierto(true);
+    setModoPolicy('Crear'); setFormPolicy({ id: Date.now(), codigo: `POL-${Math.floor(Math.random()*1000)}`, nombre: '', descripcion: '', capacidades: [] }); setModalPolicyAbierto(true);
   };
+  
   const abrirEdicionPolicy = (pol: PolicyAcceso) => {
     setModoPolicy('Editar'); setFormPolicy(JSON.parse(JSON.stringify(pol))); setModalPolicyAbierto(true);
   };
+
   const toggleCapacidad = (cap: string, checked: boolean) => {
     const capsMod = checked ? [...(formPolicy.capacidades || []), cap] : (formPolicy.capacidades || []).filter(c => c !== cap);
     setFormPolicy({ ...formPolicy, capacidades: capsMod });
   };
+
   const guardarPolicy = () => {
     if (modoPolicy === 'Crear') setPolicies([{ ...formPolicy } as PolicyAcceso, ...policies]);
     else setPolicies(prev => prev.map(p => p.id === formPolicy.id ? { ...formPolicy } as PolicyAcceso : p));
     setModalPolicyAbierto(false);
   };
 
-  const getPolicyName = (pid: string) => policies.find(p => p.id === pid)?.nombre || 'Policy_Desconocida';
+  const getPolicyName = (pid: number) => policies.find(p => p.id === pid)?.nombre || 'Policy_Desconocida';
 
   return (
     <Box sx={{ width: '100%', height: '100vh', display: 'flex', flexDirection: 'column' }}>
@@ -180,7 +206,7 @@ export default function UsuariosView() {
                     <TableRow key={usr.id} hover>
                       <TableCell>
                         <Typography variant="body2" sx={{ fontWeight: 'bold' }}>{usr.nombre}</Typography>
-                        <Typography variant="caption" color="text.secondary">{usr.id}</Typography>
+                        <Typography variant="caption" color="text.secondary">{usr.codigo}</Typography>
                       </TableCell>
                       <TableCell>{usr.email}</TableCell>
                       <TableCell><Chip label={getPolicyName(usr.policyId)} size="small" color="primary" variant="outlined" sx={{ borderRadius: 0, fontWeight: 'bold' }} /></TableCell>
@@ -203,9 +229,7 @@ export default function UsuariosView() {
 
         {tabActual === 1 && (
           <Box sx={{ flexGrow: 1 }}>
-            <Alert severity="info" sx={{ borderRadius: 0, mb: 3 }}>
-              Una Policy agrupa un conjunto de capacidades. Modificar una Policy afectará a todos los usuarios que la tengan asignada.
-            </Alert>
+            <Alert severity="info" sx={{ borderRadius: 0, mb: 3 }}>Una Policy agrupa un conjunto de capacidades. Modificar una Policy afectará a todos los usuarios que la tengan asignada.</Alert>
             <TableContainer component={Paper} elevation={0} sx={{ border: '1px solid rgba(0,0,0,0.1)', borderRadius: 0 }}>
               <Table size="small">
                 <TableHead sx={{ bgcolor: '#e3f2fd' }}>
@@ -219,7 +243,7 @@ export default function UsuariosView() {
                 <TableBody>
                   {policies.map((pol) => (
                     <TableRow key={pol.id} hover>
-                      <TableCell><Typography variant="body2" sx={{ fontWeight: 'bold' }}>{pol.id}</Typography></TableCell>
+                      <TableCell><Typography variant="body2" sx={{ fontWeight: 'bold' }}>{pol.codigo}</Typography></TableCell>
                       <TableCell>
                         <Typography variant="body2" sx={{ fontWeight: 'bold' }}>{pol.nombre}</Typography>
                         <Typography variant="caption" color="text.secondary">{pol.descripcion}</Typography>
@@ -246,7 +270,7 @@ export default function UsuariosView() {
             <TextField label="Correo Electrónico" fullWidth value={formUsuario.email || ''} onChange={e => setFormUsuario({...formUsuario, email: e.target.value})} slotProps={{ input: { sx: { borderRadius: 0 } } }} />
           </Box>
           <Box sx={{ display: 'flex', gap: 2 }}>
-            <TextField select label="Paquete de Policy" fullWidth value={formUsuario.policyId || ''} onChange={(e) => setFormUsuario({ ...formUsuario, policyId: e.target.value })} slotProps={{ input: { sx: { borderRadius: 0, fontWeight: 'bold', color: 'primary.main' } } }}>
+            <TextField select label="Paquete de Policy" fullWidth value={formUsuario.policyId || ''} onChange={(e) => setFormUsuario({ ...formUsuario, policyId: e.target.value as any })} slotProps={{ input: { sx: { borderRadius: 0, fontWeight: 'bold', color: 'primary.main' } } }}>
               {policies.map(p => <MenuItem key={p.id} value={p.id}>{p.nombre}</MenuItem>)}
             </TextField>
             <TextField select label="Estado de la Cuenta" fullWidth value={formUsuario.estado || 'Activo'} onChange={(e) => setFormUsuario({ ...formUsuario, estado: e.target.value as any })} slotProps={{ input: { sx: { borderRadius: 0 } } }}>
@@ -291,7 +315,6 @@ export default function UsuariosView() {
         </DialogActions>
       </Dialog>
 
-      {/* MODAL CONTEXTO (LOG DE AUDITORÍA) */}
       <Dialog open={modalLogAbierto} onClose={() => setModalLogAbierto(false)} maxWidth="sm" fullWidth sx={{ '& .MuiDialog-paper': { borderRadius: 0 } }}>
         <DialogTitle sx={{ bgcolor: 'warning.main', color: 'white', display: 'flex', alignItems: 'center', gap: 1 }}>
           <HistoryIcon /> Añadir Contexto del Cambio
@@ -306,13 +329,12 @@ export default function UsuariosView() {
         </DialogActions>
       </Dialog>
 
-      {/* DRAWER: TRAZABILIDAD DEL USUARIO */}
       <Drawer anchor="right" open={drawerAbierto} onClose={() => setDrawerAbierto(false)} sx={{ '& .MuiDrawer-paper': { width: { xs: '100%', sm: 600 }, maxWidth: '100%' } }}>
         <Box sx={{ width: '100%', p: 4, bgcolor: '#101F33', color: 'white', height: '100%', overflowY: 'auto' }}>
           {usuarioSel && (
             <>
               <Typography variant="h6" color="primary.light" sx={{ mb: 3 }}><HistoryIcon sx={{ verticalAlign: 'middle', mr: 1 }} /> Auditoría de Perfil de Usuario</Typography>
-              <Typography variant="body2" sx={{ mb: 4, wordBreak: 'break-word' }}><strong>Usuario ID:</strong> {usuarioSel.id} ({usuarioSel.nombre})</Typography>
+              <Typography variant="body2" sx={{ mb: 4, wordBreak: 'break-word' }}><strong>Usuario ID:</strong> {usuarioSel.codigo} ({usuarioSel.nombre})</Typography>
               <Divider sx={{ mb: 3, borderColor: 'rgba(255,255,255,0.2)' }} />
               <List disablePadding>
                 {usuarioSel.logs.map((log, i) => (

@@ -1,16 +1,17 @@
-// src/main.ts
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
 
 async function bootstrap() {
-  // Crea la instancia de la aplicación basándose en el módulo principal
   const app = await NestFactory.create(AppModule);
   
-  // Es una buena práctica habilitar CORS si luego conectas un Frontend
-  app.enableCors();
-  
-  // El servidor escuchará en el puerto 3000
-  await app.listen(3000);
-  console.log('Servidor de Compliance corriendo en: http://localhost:3000');
+  // Habilitar CORS para permitir que el frontend de React se conecte
+  app.enableCors({
+    origin: '*', // En producción aquí va la URL de tu frontend
+    methods: 'GET,HEAD,PUT,PATCH,POST,DELETE',
+  });
+
+  // Cambiamos el puerto al 3001 para que no choque con tu frontend
+  await app.listen(3001);
+  console.log('🚀 Backend corriendo en http://localhost:3001');
 }
 bootstrap();
