@@ -1,20 +1,10 @@
-
-// src/auth/auth.module.ts
 import { Module } from '@nestjs/common';
-import { JwtModule } from '@nestjs/jwt';
-import { PassportModule } from '@nestjs/passport';
-import { JwtStrategy } from './jwt.strategy';
+import { AuthService } from './auth.service';
+import { AuthController } from './auth.controller';
+import { PrismaService } from '../prisma.service';
 
 @Module({
-  imports: [
-    PassportModule,
-
-    JwtModule.register({
-      secret: 'super-secreto-ciberseguridad',
-      signOptions: { expiresIn: '1h' }, // El token dura 1 hora
-    }),
-  ],
-  providers: [JwtStrategy], 
-  exports: [JwtModule],     
+  controllers: [AuthController],
+  providers: [AuthService, PrismaService],
 })
 export class AuthModule {}

@@ -12,16 +12,17 @@ datasource db {
 // ==========================================
 
 model Policy {
-  id          Int      @id @default(autoincrement())
-  codigo      String   @unique @default(uuid())
-  nombre      String   @unique
-  descripcion String?  @db.Text
+  id          Int       @id @default(autoincrement())
+  codigo      String    @unique @default(uuid())
+  nombre      String    @unique
+  descripcion String?   @db.Text
   capacidades Json     
+  isActive    Boolean   @default(true) // <-- Permite archivar/borrar lógicamente policies
   
   usuarios    Usuario[]
   
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
 }
 
 model Usuario {
@@ -30,55 +31,92 @@ model Usuario {
   nombre       String
   email        String     @unique
   passwordHash String
-  mfaActivo    Boolean    @default(false)
-  mfaSecret    String?
   estado       String     @default("Activo") 
   isActive     Boolean    @default(true) 
+  ultimoAcceso DateTime?  // <-- Registra último ingreso al sistema
   
   policyId     Int
   policy       Policy     @relation(fields: [policyId], references: [id], onDelete: Restrict)
   
-  logsGenerados     AuditLog[]
-  evidenciasSubidas ArchivoAdjunto[]
-  comentariosHechos Comentario[]
+  logsGenerados          AuditLog[]
+  evidenciasSubidas      ArchivoAdjunto[]
+  comentariosHechos      Comentario[]
+  normasCreadas          Norma[]
+  controlesCreados       Control[]
+  hitosAsignados         Hito[]           @relation("HitoAsignado")
+  hitosVerificados       Hito[]           @relation("HitoVerificado")
+  incidentesCreados      Incidente[]
+  reportesANCIEmitidos   ReporteANCI[]
+  notificacionesRecibidas Notificacion[]  @relation("NotifUsuario")
+  notificacionesCreadas   Notificacion[]  @relation("NotifCreador")
   
   createdAt    DateTime   @default(now())
   updatedAt    DateTime   @updatedAt
 }
 
 // ==========================================
-// 2. DOCUMENTACIÓN Y FUENTES
+// 2. NOTIFICACIONES Y TAREAS ASIGNADAS
 // ==========================================
 
-model Norma {
-  id            Int      @id @default(autoincrement())
-  codigo        String   @unique // Ej: "LEY-21663"
-  tipo          String   
-  titulo        String
-  descripcion   String?  @db.Text
-  estado        String   @default("Vigente")
-  versionActual String   @default("1.0")
-  isActive      Boolean  @default(true) 
-  
-  archivos      ArchivoAdjunto[]
-  comentarios   Comentario[]
-  
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+model Notificacion {
+  id               Int       @id @default(autoincrement())
+  titulo           String
+  descripcion      String?   @db.Text
+  modulo           String    // 'Fuentes', 'Seguimiento', 'Incidentes', 'General'
+  rutaDestino      String    // Ej: '/seguimiento'
+  completada       Boolean   @default(false)
+  notaCompletacion String?   @db.Text
+  fechaCreacion    DateTime  @default(now())
+  fechaCompletada  DateTime?
+
+  usuarioId        Int
+  usuario          Usuario   @relation("NotifUsuario", fields: [usuarioId], references: [id], onDelete: Cascade)
+
+  creadoPorId      Int?
+  creadoPor        Usuario?  @relation("NotifCreador", fields: [creadoPorId], references: [id], onDelete: SetNull)
 }
 
 // ==========================================
-// 3. SEGUIMIENTO Y AUTOEVALUACIÓN
+// 3. DOCUMENTACIÓN Y FUENTES
+// ==========================================
+
+model Norma {
+  id                  Int      @id @default(autoincrement())
+  codigo              String   @unique
+  tipo                String   // 'Ley Oficial' | 'Norma Interna'
+  titulo              String
+  descripcion         String?  @db.Text
+  estado              String   @default("Vigente")
+  versionActual       String   @default("1.0")
+  isActive            Boolean  @default(true) 
+
+  creadoPorId         Int?
+  creadoPor           Usuario? @relation(fields: [creadoPorId], references: [id], onDelete: SetNull)
+  
+  archivos            ArchivoAdjunto[]
+  comentarios         Comentario[]
+  controlesAsociados  Control[] @relation("ControlNormas")
+  
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+}
+
+// ==========================================
+// 4. SEGUIMIENTO Y AUTOEVALUACIÓN
 // ==========================================
 
 model Control {
   id                Int      @id @default(autoincrement())
-  codigo            String   @unique // Ej: "DOC-001"
+  codigo            String   @unique
   descripcion       String   @db.Text
   estado            String   @default("No Implementado") 
   requiereEnvioANCI Boolean  @default(false)
   isActive          Boolean  @default(true) 
+
+  creadoPorId       Int?
+  creadoPor         Usuario? @relation(fields: [creadoPorId], references: [id], onDelete: SetNull)
   
+  normasAsociadas   Norma[]  @relation("ControlNormas") // <-- Vinculación directa con Documentación
   hitos             Hito[]
   archivosGenerales ArchivoAdjunto[]
   comentarios       Comentario[]
@@ -89,7 +127,7 @@ model Control {
 
 model Evaluacion {
   id              Int      @id @default(autoincrement())
-  codigo          String   @unique // Ej: "EVAL-001"
+  codigo          String   @unique
   reglaEvaluar    String   @db.Text
   estadoAuditoria String   @default("Pendiente de Revisión")
   isActive        Boolean  @default(true) 
@@ -102,19 +140,24 @@ model Evaluacion {
 }
 
 model Hito {
-  id                Int      @id @default(autoincrement())
-  codigo            String   @unique @default(uuid())
-  descripcion       String   @db.Text
-  relacionSiguiente String   @default("AND") 
-  implementada      Boolean  @default(false) 
-  verificada        Boolean  @default(false) 
+  id                Int         @id @default(autoincrement())
+  codigo            String      @unique @default(uuid())
+  descripcion       String      @db.Text
+  relacionSiguiente String      @default("AND") 
+  implementada      Boolean     @default(false) 
+  verificada        Boolean     @default(false) 
   
+  asignadoAId       Int?
+  asignadoA         Usuario?    @relation("HitoAsignado", fields: [asignadoAId], references: [id], onDelete: SetNull)
+  verificadoPorId   Int?
+  verificadoPor     Usuario?    @relation("HitoVerificado", fields: [verificadoPorId], references: [id], onDelete: SetNull)
+
   parentHitoId      Int?
-  parentHito        Hito?    @relation("Subtareas", fields: [parentHitoId], references: [id], onDelete: Cascade)
-  subtareas         Hito[]   @relation("Subtareas")
+  parentHito        Hito?       @relation("Subtareas", fields: [parentHitoId], references: [id], onDelete: Cascade)
+  subtareas         Hito[]      @relation("Subtareas")
 
   controlId         Int?
-  control           Control? @relation(fields: [controlId], references: [id], onDelete: Cascade)
+  control           Control?    @relation(fields: [controlId], references: [id], onDelete: Cascade)
   evaluacionId      Int?
   evaluacion        Evaluacion? @relation(fields: [evaluacionId], references: [id], onDelete: Cascade)
   
@@ -123,36 +166,41 @@ model Hito {
 }
 
 // ==========================================
-// 4. INCIDENTES Y GESTIÓN
+// 5. INCIDENTES Y GESTIÓN
 // ==========================================
 
 model Incidente {
-  id                 Int      @id @default(autoincrement())
-  codigo             String   @unique // Ej: "INC-2026-001"
+  id                 Int              @id @default(autoincrement())
+  codigo             String           @unique
   tipo               String
-  descripcion        String   @db.Text
+  descripcion        String           @db.Text
   nivel              String   
-  estado             String   @default("Registrado")
+  estado             String           @default("Registrado")
   
-  fechaCreacion      DateTime @default(now()) 
-  fechaUltimaEdicion DateTime @updatedAt      
+  fechaCreacion      DateTime         @default(now()) 
+  fechaUltimaEdicion DateTime         @updatedAt      
   fechaOcurrencia    DateTime                 
   
-  estadoReporteANCI  String   @default("No Generado")
-  isActive           Boolean  @default(true)  
+  estadoReporteANCI  String           @default("No Generado")
+  isActive           Boolean          @default(true)  
+
+  creadoPorId        Int?
+  creadoPor          Usuario?         @relation(fields: [creadoPorId], references: [id], onDelete: SetNull)
   
   pasosMitigacion    PasoMitigacion[]
   reportesGenerados  ReporteANCI[]
+  comentarios        Comentario[]     // <-- Comentarios en incidentes
 }
 
 model PasoMitigacion {
-  id           Int       @id @default(autoincrement())
-  codigo       String    @unique @default(uuid())
+  id           Int          @id @default(autoincrement())
+  codigo       String       @unique @default(uuid())
   descripcion  String
-  completada   Boolean   @default(false)
+  completada   Boolean      @default(false)
   
   incidenteId  Int
-  incidente    Incidente @relation(fields: [incidenteId], references: [id], onDelete: Cascade)
+  incidente    Incidente    @relation(fields: [incidenteId], references: [id], onDelete: Cascade)
+  comentarios  Comentario[] // <-- Comentarios en pasos de mitigación
 }
 
 model ReporteANCI {
@@ -161,14 +209,18 @@ model ReporteANCI {
   version         Int
   estado          String    
   archivoUrl      String
+  contenidoMd     String?   @db.LongText // <-- Almacena el Markdown generado
   fechaGeneracion DateTime  @default(now())
+
+  generadoPorId   Int?
+  generadoPor     Usuario?  @relation(fields: [generadoPorId], references: [id], onDelete: SetNull)
   
   incidenteId     Int
   incidente       Incidente @relation(fields: [incidenteId], references: [id], onDelete: Cascade)
 }
 
 // ==========================================
-// 5. LOGS Y EVIDENCIAS
+// 6. LOGS Y EVIDENCIAS
 // ==========================================
 
 model AuditLog {
@@ -178,7 +230,7 @@ model AuditLog {
   usuario       Usuario? @relation(fields: [usuarioId], references: [id], onDelete: SetNull)
   
   entidadTipo   String   
-  entidadId     String   // Lo dejamos como String para guardar el 'codigo' de la entidad modificada
+  entidadId     String   
   
   tipoHistorial String   
   accion        String   @db.Text
@@ -209,21 +261,25 @@ model ArchivoAdjunto {
 }
 
 model Comentario {
-  id           Int      @id @default(autoincrement())
-  codigo       String   @unique @default(uuid())
-  texto        String   @db.Text
+  id               Int             @id @default(autoincrement())
+  codigo           String          @unique @default(uuid())
+  texto            String          @db.Text
   
-  autorId      Int?
-  autor        Usuario? @relation(fields: [autorId], references: [id], onDelete: SetNull)
+  autorId          Int?
+  autor            Usuario?        @relation(fields: [autorId], references: [id], onDelete: SetNull)
   
-  normaId      Int?
-  norma        Norma?   @relation(fields: [normaId], references: [id], onDelete: Cascade)
-  controlId    Int?
-  control      Control? @relation(fields: [controlId], references: [id], onDelete: Cascade)
-  evaluacionId Int?
-  evaluacion   Evaluacion? @relation(fields: [evaluacionId], references: [id], onDelete: Cascade)
-  hitoId       Int?
-  hito         Hito?    @relation(fields: [hitoId], references: [id], onDelete: Cascade)
+  normaId          Int?
+  norma            Norma?          @relation(fields: [normaId], references: [id], onDelete: Cascade)
+  controlId        Int?
+  control          Control?        @relation(fields: [controlId], references: [id], onDelete: Cascade)
+  evaluacionId     Int?
+  evaluacion       Evaluacion?     @relation(fields: [evaluacionId], references: [id], onDelete: Cascade)
+  hitoId           Int?
+  hito             Hito?           @relation(fields: [hitoId], references: [id], onDelete: Cascade)
+  incidenteId      Int?
+  incidente        Incidente?      @relation(fields: [incidenteId], references: [id], onDelete: Cascade)
+  pasoMitigacionId Int?
+  pasoMitigacion   PasoMitigacion? @relation(fields: [pasoMitigacionId], references: [id], onDelete: Cascade)
   
-  fecha        DateTime @default(now())
+  fecha            DateTime        @default(now())
 }

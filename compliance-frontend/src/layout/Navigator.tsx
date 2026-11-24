@@ -7,31 +7,58 @@ import BugReportIcon from '@mui/icons-material/BugReport';
 import PeopleIcon from '@mui/icons-material/People';
 import AssessmentIcon from '@mui/icons-material/Assessment';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { usePermissions, CAPACIDADES } from '../hooks/usePermissions';
 
 const categories = [
   {
     id: 'Monitoreo Global',
-    children: [ { id: 'Dashboard Principal', icon: <HomeIcon />, path: '/dashboard' } ],
+    children: [
+      { id: 'Dashboard Principal', icon: <HomeIcon />, path: '/dashboard', requiredAny: [] },
+    ],
   },
   {
     id: 'Compliance y Normativas',
     children: [
-      { id: 'Documentación o Fuentes', icon: <GavelIcon />, path: '/fuentes' },
-      { id: 'Evaluación y Seguimiento', icon: <FactCheckIcon />, path: '/seguimiento' },
+      {
+        id: 'Documentación o Fuentes',
+        icon: <GavelIcon />,
+        path: '/fuentes',
+        requiredAny: [CAPACIDADES.LEYES_LEER, CAPACIDADES.NORMAS_LEER],
+      },
+      {
+        id: 'Evaluación y Seguimiento',
+        icon: <FactCheckIcon />,
+        path: '/seguimiento',
+        requiredAny: [CAPACIDADES.MATRIZ_LEER],
+      },
     ],
   },
   {
     id: 'Operaciones (CSIRT)',
     children: [
-      // SE ELIMINÓ DERECHOS ARCO
-      { id: 'Gestión de Incidentes', icon: <BugReportIcon />, path: '/incidentes' },
+      {
+        id: 'Gestión de Incidentes',
+        icon: <BugReportIcon />,
+        path: '/incidentes',
+        requiredAny: [CAPACIDADES.INCIDENTES_LEER],
+      },
     ],
   },
   {
     id: 'Administración',
     children: [
-      { id: 'Usuarios y Roles', icon: <PeopleIcon />, path: '/usuarios' },
-      { id: 'Auditorías', icon: <AssessmentIcon />, path: '/auditorias' },
+      {
+        id: 'Usuarios y Roles',
+        icon: <PeopleIcon />,
+        path: '/usuarios',
+        requiredAny: [CAPACIDADES.USUARIOS_GESTIONAR],
+      },
+      {
+        id: 'Auditorías',
+        icon: <AssessmentIcon />,
+        path: '/auditorias',
+        requiredAny: [CAPACIDADES.AUDITORIA_VER_LOGS],
+      },
     ],
   },
 ];
@@ -43,25 +70,37 @@ export default function Navigator(props: DrawerProps) {
   const { ...other } = props;
   const location = useLocation();
   const navigate = useNavigate();
+  const { canAny } = usePermissions();
 
   return (
     <Drawer variant="permanent" {...other}>
       <List disablePadding>
-        <ListItem sx={{ ...item, ...itemCategory, fontSize: 22, color: '#fff' }}>Sistema Base</ListItem>
-        {categories.map(({ id, children }) => (
-          <Box key={id} sx={{ bgcolor: '#101F33' }}>
-            <ListItem sx={{ py: 2, px: 3 }}><ListItemText sx={{ color: '#fff' }}>{id}</ListItemText></ListItem>
-            {children.map(({ id: childId, icon, path }) => (
-              <ListItem disablePadding key={childId}>
-                <ListItemButton selected={location.pathname === path} sx={item} onClick={() => navigate(path)}>
-                  <ListItemIcon>{icon}</ListItemIcon>
-                  <ListItemText>{childId}</ListItemText>
-                </ListItemButton>
+        <ListItem sx={{ ...item, ...itemCategory, fontSize: 20, color: '#fff', fontWeight: 'bold' }}>
+          CiberCompliance
+        </ListItem>
+        {categories.map(({ id, children }) => {
+          const visibles = children.filter(
+            (child) => child.requiredAny.length === 0 || canAny(child.requiredAny),
+          );
+          if (visibles.length === 0) return null;
+
+          return (
+            <Box key={id} sx={{ bgcolor: '#101F33' }}>
+              <ListItem sx={{ py: 2, px: 3 }}>
+                <ListItemText sx={{ color: '#fff' }}>{id}</ListItemText>
               </ListItem>
-            ))}
-            <Divider sx={{ mt: 2 }} />
-          </Box>
-        ))}
+              {visibles.map(({ id: childId, icon, path }) => (
+                <ListItem disablePadding key={childId}>
+                  <ListItemButton selected={location.pathname === path} sx={item} onClick={() => navigate(path)}>
+                    <ListItemIcon>{icon}</ListItemIcon>
+                    <ListItemText>{childId}</ListItemText>
+                  </ListItemButton>
+                </ListItem>
+              ))}
+              <Divider sx={{ mt: 2 }} />
+            </Box>
+          );
+        })}
       </List>
     </Drawer>
   );

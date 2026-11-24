@@ -1,19 +1,32 @@
-// src/app.module.ts
 import { Module } from '@nestjs/common';
+import { JwtModule } from '@nestjs/jwt';
 import { AppController } from './app.controller';
-import { AuthModule } from './auth/auth.module';
-import { CaslAbilityFactory } from './casl/casl-ability.factory';
+import { AppService } from './app.service';
 import { PrismaService } from './prisma.service';
+import { AuthModule } from './auth/auth.module';
+import { DocumentacionModule } from './documentacion/documentacion.module';
 import { ControlesModule } from './controles/controles.module';
 import { IncidentesModule } from './incidentes/incidentes.module';
-import { DocumentacionModule } from './documentacion/documentacion.module';
 import { UsuariosModule } from './usuarios/usuarios.module';
 import { LogsModule } from './logs/logs.module';
+import { NotificacionesModule } from './notificaciones/notificaciones.module';
 
 @Module({
-  imports: [AuthModule, ControlesModule, IncidentesModule, DocumentacionModule, UsuariosModule, LogsModule], // Modulo de autenticacion
+  imports: [
+    JwtModule.register({
+      global: true,
+      secret: 'SUPER_CLAVE_SECRETA_TITULO_2026',
+      signOptions: { expiresIn: '8h' },
+    }),
+    AuthModule,
+    DocumentacionModule,
+    ControlesModule,
+    IncidentesModule,
+    UsuariosModule,
+    LogsModule,
+    NotificacionesModule,
+  ],
   controllers: [AppController],
-  providers: [CaslAbilityFactory, PrismaService], // fabrica de permisos y prisma
-  exports: [PrismaService], // Exportamos el servicio de Prisma para que pueda ser inyectado en otros modulos
+  providers: [AppService, PrismaService],
 })
 export class AppModule {}

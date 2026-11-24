@@ -1,49 +1,83 @@
-// src/pages/Login.tsx
 import React, { useState } from 'react';
-import { Button, TextField, Box, Typography, Container, Paper } from '@mui/material';
+import { Button, TextField, Box, Typography, Container, Paper, Alert } from '@mui/material';
 import { useNavigate } from 'react-router-dom';
-import api from '../api/axios';
 
 export default function Login() {
   const [username, setUsername] = useState('');
-  const [role, setRole] = useState('Admin_Sistema'); // Usamos el rol que definiste en CASL
+  const [password, setPassword] = useState('');
+  const [errorMsg, setErrorMsg] = useState('');
   const navigate = useNavigate();
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    setErrorMsg('');
     try {
-      // Llamamos a tu controlador NestJS
-      const response = await api.post('/auth/login', { username, role });
-      
-      // Guardamos el token en el almacenamiento local del navegador
-      localStorage.setItem('access_token', response.data.access_token);
-      localStorage.setItem('role_asignado', response.data.role_asignado);
-      localStorage.setItem('username', username);
-      
-      alert('Login exitoso');
-      navigate('/dashboard'); // Redirigimos al sistema
+      const res = await fetch('http://localhost:3001/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, password }),
+      });
+
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        setErrorMsg(err.message || 'Credenciales inválidas o usuario inactivo.');
+        return;
+      }
+
+      const data = await res.json();
+      localStorage.setItem('access_token', data.access_token);
+      localStorage.setItem('usuario_id', String(data.usuario_id));
+      localStorage.setItem('username', data.username);
+      localStorage.setItem('role_asignado', data.role_asignado);
+      localStorage.setItem('capacidades', JSON.stringify(data.capacidades || []));
+
+      navigate('/dashboard');
     } catch (error) {
       console.error(error);
-      alert('Error al iniciar sesión');
+      setErrorMsg('No se pudo conectar con el servidor de autenticación.');
     }
   };
 
   return (
     <Container maxWidth="sm">
       <Box sx={{ mt: 10 }}>
-        <Paper elevation={3} sx={{ p: 4, textAlign: 'center' }}>
-          <Typography variant="h4" gutterBottom color="primary">
+        <Paper elevation={3} sx={{ p: 4, textAlign: 'center', borderRadius: 0 }}>
+          <Typography variant="h4" gutterBottom color="primary" sx={{ fontWeight: 'bold' }}>
             CiberCompliance
           </Typography>
-          <Typography variant="subtitle1" gutterBottom>
+          <Typography variant="subtitle1" color="text.secondary" gutterBottom>
             Iniciar Sesión
           </Typography>
-          
+
+          {errorMsg && (
+            <Alert severity="error" sx={{ mb: 2, borderRadius: 0, textAlign: 'left' }}>
+              {errorMsg}
+            </Alert>
+          )}
+
           <form onSubmit={handleLogin}>
-            <TextField fullWidth label="Nombre de Usuario" variant="outlined" margin="normal" value={username} onChange={(e) => setUsername(e.target.value)} required />
-            <TextField fullWidth label="Rol de Prueba (Ej: Admin_Sistema, Encargado_CSIRT)" variant="outlined" margin="normal" value={role} onChange={(e) => setRole(e.target.value)} required />
-            
-            <Button type="submit" fullWidth variant="contained" color="primary" sx={{ mt: 3, mb: 2 }}>
+            <TextField
+              fullWidth
+              label="Nombre de Usuario o Correo Electrónico"
+              variant="outlined"
+              margin="normal"
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              required
+              slotProps={{ input: { sx: { borderRadius: 0 } } }}
+            />
+            <TextField
+              fullWidth
+              type="password"
+              label="Contraseña"
+              variant="outlined"
+              margin="normal"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              slotProps={{ input: { sx: { borderRadius: 0 } } }}
+            />
+
+            <Button type="submit" fullWidth variant="contained" color="primary" sx={{ mt: 3, mb: 1, borderRadius: 0, py: 1.2 }}>
               Ingresar al Sistema
             </Button>
           </form>

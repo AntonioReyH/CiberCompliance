@@ -1,7 +1,10 @@
-import { Controller, Get, Post, Body } from '@nestjs/common';
+import { Controller, Get, Post, Body, UseGuards } from '@nestjs/common';
 import { LogsService } from './logs.service';
+import { PermissionsGuard } from '../auth/guards/permissions.guard';
+import { RequirePermissions } from '../auth/guards/permissions.decorator';
 
 @Controller('logs')
+@UseGuards(PermissionsGuard)
 export class LogsController {
   constructor(private readonly logsService: LogsService) {}
 
@@ -11,6 +14,7 @@ export class LogsController {
   }
 
   @Get()
+  @RequirePermissions('AUDITORIA_VER_LOGS')
   findAll() {
     return this.logsService.findAll();
   }
