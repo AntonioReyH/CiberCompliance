@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { Button, TextField, Box, Typography, Container, Paper, Alert } from '@mui/material';
 import { useNavigate } from 'react-router-dom';
 
+const API_BASE = `http://${window.location.hostname}:3001`;
+
 export default function Login() {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -12,7 +14,7 @@ export default function Login() {
     e.preventDefault();
     setErrorMsg('');
     try {
-      const res = await fetch('http://localhost:3001/auth/login', {
+      const res = await fetch(`${API_BASE}/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ username, password }),

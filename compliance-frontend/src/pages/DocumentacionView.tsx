@@ -22,6 +22,8 @@ import VisibilityIcon from '@mui/icons-material/Visibility';
 import DownloadIcon from '@mui/icons-material/Download';
 import { usePermissions, CAPACIDADES, authFetch } from '../hooks/usePermissions';
 
+const API_BASE = `http://${window.location.hostname}:3001`;
+
 interface ArchivoPDF {
   id: number;
   codigo: string;
@@ -107,7 +109,7 @@ export default function DocumentacionView() {
 
   const fetchFuentes = async () => {
     try {
-      const res = await authFetch('http://localhost:3001/documentacion');
+      const res = await authFetch(`${API_BASE}/documentacion`);
       if (res.ok) {
         const data = await res.json();
         const mapped: FuenteNormativa[] = data.map((item: any) => ({
@@ -225,7 +227,7 @@ export default function DocumentacionView() {
     }
 
     try {
-      await authFetch('http://localhost:3001/documentacion/sincronizar', {
+      await authFetch(`${API_BASE}/documentacion/sincronizar`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -276,7 +278,7 @@ export default function DocumentacionView() {
       const formData = new FormData();
       formData.append('file', file);
 
-      const res = await authFetch('http://localhost:3001/documentacion/upload', {
+      const res = await authFetch(`${API_BASE}/documentacion/upload`, {
         method: 'POST',
         body: formData,
       });
@@ -334,8 +336,8 @@ export default function DocumentacionView() {
     try {
       const url =
         modoModal === 'Crear'
-          ? 'http://localhost:3001/documentacion'
-          : `http://localhost:3001/documentacion/${formFuente.id}`;
+          ? `${API_BASE}/documentacion`
+          : `${API_BASE}/documentacion/${formFuente.id}`;
       const method = modoModal === 'Crear' ? 'POST' : 'PATCH';
 
       await authFetch(url, {
@@ -360,7 +362,7 @@ export default function DocumentacionView() {
   const eliminarFuenteTotal = async (id: number) => {
     if (confirm('¿Desea archivar este registro interno? El historial de auditoría se conservará.')) {
       try {
-        await authFetch(`http://localhost:3001/documentacion/${id}`, { method: 'DELETE' });
+        await authFetch(`${API_BASE}/documentacion/${id}`, { method: 'DELETE' });
         await fetchFuentes();
       } catch (e) {
         console.error('Error al eliminar:', e);
@@ -377,7 +379,7 @@ export default function DocumentacionView() {
   const guardarNota = async () => {
     if (!nuevaNotaTexto.trim() || !normaParaNotas) return;
     try {
-      await authFetch(`http://localhost:3001/documentacion/${normaParaNotas.id}/comentarios`, {
+      await authFetch(`${API_BASE}/documentacion/${normaParaNotas.id}/comentarios`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -396,7 +398,7 @@ export default function DocumentacionView() {
     if (!normaParaNotas) return;
     if (confirm('¿Eliminar este comentario?')) {
       try {
-        await authFetch(`http://localhost:3001/documentacion/comentarios/${notaId}`, {
+        await authFetch(`${API_BASE}/documentacion/comentarios/${notaId}`, {
           method: 'DELETE',
         });
         await fetchFuentes();

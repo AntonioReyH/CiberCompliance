@@ -16,6 +16,8 @@ import EditIcon from '@mui/icons-material/Edit';
 import ArchiveIcon from '@mui/icons-material/Archive';
 import { authFetch } from '../hooks/usePermissions';
 
+const API_BASE = `http://${window.location.hostname}:3001`;
+
 interface LogItem { fecha: string; usuario: string; accion: string; notaContexto?: string; }
 
 interface PolicyAcceso {
@@ -55,8 +57,8 @@ export default function UsuariosView() {
   const fetchData = async () => {
     try {
       const [resUsr, resPol] = await Promise.all([
-        authFetch('http://localhost:3001/usuarios'),
-        authFetch('http://localhost:3001/usuarios/policies/all')
+        authFetch(`${API_BASE}/usuarios`),
+        authFetch(`${API_BASE}/usuarios/policies/all`)
       ]);
 
       if (resPol.ok) {
@@ -118,7 +120,7 @@ export default function UsuariosView() {
   const eliminarUsuarioTotalmente = async (id: number, nombre: string) => {
     if (confirm(`¿Está seguro que desea desactivar y archivar a '${nombre}' del sistema?`)) {
       try {
-        await authFetch(`http://localhost:3001/usuarios/${id}`, { method: 'DELETE' });
+        await authFetch(`${API_BASE}/usuarios/${id}`, { method: 'DELETE' });
         fetchData();
       } catch (e) {
         console.error('Error al eliminar usuario:', e);
@@ -134,8 +136,8 @@ export default function UsuariosView() {
   const confirmarGuardado = async () => {
     try {
       const url = modoUsuario === 'Crear'
-        ? 'http://localhost:3001/usuarios'
-        : `http://localhost:3001/usuarios/${formUsuario.id}`;
+        ? `${API_BASE}/usuarios`
+        : `${API_BASE}/usuarios/${formUsuario.id}`;
       const method = modoUsuario === 'Crear' ? 'POST' : 'PATCH';
       
       await authFetch(url, {
@@ -180,8 +182,8 @@ export default function UsuariosView() {
   const guardarPolicy = async () => {
     try {
       const url = modoPolicy === 'Crear'
-        ? 'http://localhost:3001/usuarios/policies'
-        : `http://localhost:3001/usuarios/policies/${formPolicy.id}`;
+        ? `${API_BASE}/usuarios/policies`
+        : `${API_BASE}/usuarios/policies/${formPolicy.id}`;
       const method = modoPolicy === 'Crear' ? 'POST' : 'PATCH';
 
       await authFetch(url, {
@@ -204,7 +206,7 @@ export default function UsuariosView() {
     }
     if (confirm(`¿Desea archivar la política '${pol.nombre}'? Dejará de estar disponible para nuevas asignaciones.`)) {
       try {
-        await authFetch(`http://localhost:3001/usuarios/policies/${pol.id}`, { method: 'DELETE' });
+        await authFetch(`${API_BASE}/usuarios/policies/${pol.id}`, { method: 'DELETE' });
         fetchData();
       } catch (e) {
         console.error('Error al archivar policy:', e);

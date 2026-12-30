@@ -15,6 +15,8 @@ import OpenInNewIcon from '@mui/icons-material/OpenInNew';
 import { useNavigate } from 'react-router-dom';
 import { usePermissions, CAPACIDADES, authFetch } from '../hooks/usePermissions';
 
+const API_BASE = `http://${window.location.hostname}:3001`;
+
 interface Notificacion {
   id: number;
   titulo: string;
@@ -68,12 +70,12 @@ export default function Dashboard() {
     try {
       const queryNotif = usuarioActualId ? `?usuarioId=${usuarioActualId}` : '';
       const [resNotif, resInc, resCtrl, resDoc, resLogs, resUsr] = await Promise.all([
-        authFetch(`http://localhost:3001/notificaciones${queryNotif}`),
-        authFetch('http://localhost:3001/incidentes'),
-        authFetch('http://localhost:3001/controles'),
-        authFetch('http://localhost:3001/documentacion'),
-        authFetch('http://localhost:3001/logs'),
-        authFetch('http://localhost:3001/usuarios'),
+        authFetch(`${API_BASE}/notificaciones${queryNotif}`),
+        authFetch(`${API_BASE}/incidentes`),
+        authFetch(`${API_BASE}/controles`),
+        authFetch(`${API_BASE}/documentacion`),
+        authFetch(`${API_BASE}/logs`),
+        authFetch(`${API_BASE}/usuarios`),
       ]);
 
       if (resNotif.ok) setNotificaciones(await resNotif.json());
@@ -138,7 +140,7 @@ export default function Dashboard() {
   const confirmarCompletar = async () => {
     if (!notifSeleccionada) return;
     try {
-      await authFetch(`http://localhost:3001/notificaciones/${notifSeleccionada.id}/completar`, {
+      await authFetch(`${API_BASE}/notificaciones/${notifSeleccionada.id}/completar`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -156,7 +158,7 @@ export default function Dashboard() {
   const crearNotificacion = async () => {
     if (!formNotif.titulo.trim() || !formNotif.usuarioId) return;
     try {
-      await authFetch('http://localhost:3001/notificaciones', {
+      await authFetch(`${API_BASE}/notificaciones`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

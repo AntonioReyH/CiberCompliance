@@ -21,6 +21,8 @@ import VisibilityIcon from '@mui/icons-material/Visibility';
 import CommentIcon from '@mui/icons-material/Comment';
 import { usePermissions, CAPACIDADES, authFetch } from '../hooks/usePermissions';
 
+const API_BASE = `http://${window.location.hostname}:3001`;
+
 const formatParaInputDate = () => {
   const d = new Date();
   return d.toISOString().slice(0, 16);
@@ -91,7 +93,7 @@ export default function IncidentesView() {
 
   const fetchIncidentes = async () => {
     try {
-      const res = await authFetch('http://localhost:3001/incidentes');
+      const res = await authFetch(`${API_BASE}/incidentes`);
       if (res.ok) {
         const data = await res.json();
         const parsed: Incidente[] = data.map((inc: any) => ({
@@ -244,7 +246,7 @@ export default function IncidentesView() {
     const texto = nuevoComentarioPaso[pasoId];
     if (!texto?.trim() || !pasoId) return;
     try {
-      await authFetch(`http://localhost:3001/incidentes/pasos/${pasoId}/comentarios`, {
+      await authFetch(`${API_BASE}/incidentes/pasos/${pasoId}/comentarios`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -296,8 +298,8 @@ export default function IncidentesView() {
       if (accionPendienteLog === 'GuardarIncidente') {
         const url =
           modoIncidente === 'Crear'
-            ? 'http://localhost:3001/incidentes'
-            : `http://localhost:3001/incidentes/${formIncidente.id}`;
+            ? `${API_BASE}/incidentes`
+            : `${API_BASE}/incidentes/${formIncidente.id}`;
         const method = modoIncidente === 'Crear' ? 'POST' : 'PATCH';
         await authFetch(url, {
           method,
@@ -311,7 +313,7 @@ export default function IncidentesView() {
         await fetchIncidentes();
         setModalIncidenteAbierto(false);
       } else if (accionPendienteLog === 'GenerarReporteANCI' && incidenteANCI) {
-        const res = await authFetch(`http://localhost:3001/incidentes/${incidenteANCI.id}/reporte-anci`, {
+        const res = await authFetch(`${API_BASE}/incidentes/${incidenteANCI.id}/reporte-anci`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -355,7 +357,7 @@ export default function IncidentesView() {
   const enviarComentarioIncidente = async () => {
     if (!incidenteSel || !nuevoComentarioIncidente.trim()) return;
     try {
-      await authFetch(`http://localhost:3001/incidentes/${incidenteSel.id}/comentarios`, {
+      await authFetch(`${API_BASE}/incidentes/${incidenteSel.id}/comentarios`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -373,7 +375,7 @@ export default function IncidentesView() {
   const eliminarIncidente = async (id: number) => {
     if (confirm('¿Desea archivar este incidente? El historial de auditoría se mantendrá intacto.')) {
       try {
-        await authFetch(`http://localhost:3001/incidentes/${id}`, { method: 'DELETE' });
+        await authFetch(`${API_BASE}/incidentes/${id}`, { method: 'DELETE' });
         await fetchIncidentes();
       } catch (e) {
         console.error('Error eliminando:', e);

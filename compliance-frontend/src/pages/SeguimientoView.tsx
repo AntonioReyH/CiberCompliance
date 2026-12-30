@@ -27,6 +27,8 @@ import AssignmentIndIcon from '@mui/icons-material/AssignmentInd';
 import { useNavigate } from 'react-router-dom';
 import { usePermissions, CAPACIDADES, authFetch } from '../hooks/usePermissions';
 
+const API_BASE = `http://${window.location.hostname}:3001`;
+
 interface ArchivoAdjunto {
   id: number;
   codigo: string;
@@ -129,10 +131,10 @@ export default function SeguimientoView() {
   const fetchTodo = async () => {
     try {
       const [resCtrl, resEval, resNormas, resUsr] = await Promise.all([
-        authFetch('http://localhost:3001/controles'),
-        authFetch('http://localhost:3001/controles/evaluaciones/all'),
-        authFetch('http://localhost:3001/documentacion'),
-        authFetch('http://localhost:3001/usuarios'),
+        authFetch(`${API_BASE}/controles`),
+        authFetch(`${API_BASE}/controles/evaluaciones/all`),
+        authFetch(`${API_BASE}/documentacion`),
+        authFetch(`${API_BASE}/usuarios`),
       ]);
 
       if (resCtrl.ok) {
@@ -266,7 +268,7 @@ export default function SeguimientoView() {
     }
 
     try {
-      await authFetch('http://localhost:3001/controles/sincronizar', {
+      await authFetch(`${API_BASE}/controles/sincronizar`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -485,7 +487,7 @@ export default function SeguimientoView() {
   const subirArchivoServidor = async (file: File) => {
     const formData = new FormData();
     formData.append('file', file);
-    const res = await authFetch('http://localhost:3001/documentacion/upload', {
+    const res = await authFetch(`${API_BASE}/documentacion/upload`, {
       method: 'POST',
       body: formData,
     });
@@ -593,8 +595,8 @@ export default function SeguimientoView() {
       if (entidadGuardando === 'Control') {
         const url =
           modoControl === 'Crear'
-            ? 'http://localhost:3001/controles'
-            : `http://localhost:3001/controles/${formControl.id}`;
+            ? `${API_BASE}/controles`
+            : `${API_BASE}/controles/${formControl.id}`;
         const method = modoControl === 'Crear' ? 'POST' : 'PATCH';
         await authFetch(url, {
           method,
@@ -614,8 +616,8 @@ export default function SeguimientoView() {
       } else {
         const url =
           modoEval === 'Crear'
-            ? 'http://localhost:3001/controles/evaluaciones'
-            : `http://localhost:3001/controles/evaluaciones/${formEval.id}`;
+            ? `${API_BASE}/controles/evaluaciones`
+            : `${API_BASE}/controles/evaluaciones/${formEval.id}`;
         const method = modoEval === 'Crear' ? 'POST' : 'PATCH';
         await authFetch(url, {
           method,
@@ -642,7 +644,7 @@ export default function SeguimientoView() {
   const eliminarControl = async (id: number) => {
     if (confirm('¿Desea archivar este control?')) {
       try {
-        await authFetch(`http://localhost:3001/controles/${id}`, { method: 'DELETE' });
+        await authFetch(`${API_BASE}/controles/${id}`, { method: 'DELETE' });
         await fetchTodo();
       } catch (e) {
         console.error('Error borrando control:', e);
@@ -653,7 +655,7 @@ export default function SeguimientoView() {
   const eliminarEval = async (id: number) => {
     if (confirm('¿Desea archivar esta evaluación?')) {
       try {
-        await authFetch(`http://localhost:3001/controles/evaluaciones/${id}`, { method: 'DELETE' });
+        await authFetch(`${API_BASE}/controles/evaluaciones/${id}`, { method: 'DELETE' });
         await fetchTodo();
       } catch (e) {
         console.error('Error borrando evaluación:', e);
@@ -665,7 +667,7 @@ export default function SeguimientoView() {
     if (!e.target.files || !e.target.files[0] || !controlSel) return;
     try {
       const uploaded = await subirArchivoServidor(e.target.files[0]);
-      await authFetch(`http://localhost:3001/controles/${controlSel.id}/archivos`, {
+      await authFetch(`${API_BASE}/controles/${controlSel.id}/archivos`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -683,7 +685,7 @@ export default function SeguimientoView() {
   const asociarNormaAlControl = async () => {
     if (!controlSel || !normaSeleccionadaAsociar) return;
     try {
-      await authFetch(`http://localhost:3001/controles/${controlSel.id}/normas`, {
+      await authFetch(`${API_BASE}/controles/${controlSel.id}/normas`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -701,7 +703,7 @@ export default function SeguimientoView() {
   const desvincularNorma = async (normaId: number) => {
     if (!controlSel) return;
     try {
-      await authFetch(`http://localhost:3001/controles/${controlSel.id}/normas/${normaId}`, {
+      await authFetch(`${API_BASE}/controles/${controlSel.id}/normas/${normaId}`, {
         method: 'DELETE',
       });
       await fetchTodo();
@@ -714,7 +716,7 @@ export default function SeguimientoView() {
     if (!nuevoComentarioDrawer.trim()) return;
     try {
       if (controlSel) {
-        await authFetch(`http://localhost:3001/controles/${controlSel.id}/comentarios`, {
+        await authFetch(`${API_BASE}/controles/${controlSel.id}/comentarios`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -723,7 +725,7 @@ export default function SeguimientoView() {
           }),
         });
       } else if (evalSel) {
-        await authFetch(`http://localhost:3001/controles/evaluaciones/${evalSel.id}/comentarios`, {
+        await authFetch(`${API_BASE}/controles/evaluaciones/${evalSel.id}/comentarios`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({

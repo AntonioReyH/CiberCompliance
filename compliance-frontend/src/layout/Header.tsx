@@ -13,6 +13,7 @@ import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 import LogoutIcon from '@mui/icons-material/Logout';
 import { useLocation, useNavigate } from 'react-router-dom';
 
+const API_BASE = `http://${window.location.hostname}:3001`;
 const lightColor = 'rgba(255, 255, 255, 0.7)';
 
 interface HeaderProps {
@@ -108,7 +109,7 @@ export default function Header({ onDrawerToggle }: HeaderProps) {
     const cargarNotif = async () => {
       try {
         const query = usuarioId ? `?usuarioId=${usuarioId}` : '';
-        const res = await fetch(`http://localhost:3001/notificaciones${query}`);
+        const res = await fetch(`${API_BASE}/notificaciones${query}`);
         if (res.ok) {
           const data = await res.json();
           setNotificaciones(data.filter((n: any) => !n.completada));
