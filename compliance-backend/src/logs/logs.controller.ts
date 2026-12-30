@@ -18,4 +18,9 @@ export class LogsController {
   findAll() {
     return this.logsService.findAll();
   }
+
+  @Get('verificar')
+  verificarIntegridad() {
+    return this.logsService.verificarCadena();
+  }
 }
